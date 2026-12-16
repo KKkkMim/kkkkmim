@@ -1,37 +1,18 @@
 import { ConfigError } from './errors.ts';
-import type { DateDisplayFormat } from '../utils/dates.ts';
+import type { AppConfig } from './models/config.ts';
+import { CONFIG_BOUNDS, CONFIG_VERSION } from './constants.ts';
 import { isDateDisplayFormat } from '../utils/dates.ts';
+import { isValidIdPrefix } from '../utils/ids.ts';
+import { isPlainFileName, isSafeRelativePath } from '../utils/paths.ts';
 import { describeType, isPlainObject } from '../utils/validate.ts';
 
-export interface StorageConfig {
-  fileName: string;
-  directory: string;
-}
-
-export interface NotesConfig {
-  maxTitleLength: number;
-  maxBodyLength: number;
-  maxTagLength: number;
-  maxTags: number;
-  defaultListLimit: number;
-  maxListLimit: number;
-  idPrefix: string;
-  idLength: number;
-}
-
-export interface OutputConfig {
-  dateFormat: DateDisplayFormat;
-  prettyJson: boolean;
-}
-
-export interface AppConfig {
-  version: number;
-  storage: StorageConfig;
-  notes: NotesConfig;
-  output: OutputConfig;
-}
-
-export const CONFIG_VERSION = 1;
+export type {
+  AppConfig,
+  NotesConfig,
+  OutputConfig,
+  StorageConfig,
+} from './models/config.ts';
+export { CONFIG_VERSION };
 
 const ROOT_KEYS = ['version', 'storage', 'notes', 'output'] as const;
 const SECTION_KEYS: Record<'storage' | 'notes' | 'output', readonly string[]> = {
@@ -70,6 +51,11 @@ interface ConfigStringOptions {
   patternHint?: string;
 }
 
+interface ConfigIntegerOptions {
+  readonly min: number;
+  readonly max: number;
+}
+
 function readString(
   source: Record<string, unknown>,
   key: string,
@@ -98,7 +84,7 @@ function readInteger(
   source: Record<string, unknown>,
   key: string,
   path: string,
-  options: { min: number; max: number },
+  options: ConfigIntegerOptions,
 ): number {
   const value = source[key];
   const fullPath = `${path}.${key}`;
@@ -119,24 +105,6 @@ function readBoolean(source: Record<string, unknown>, key: string, path: string)
   return value;
 }
 
-function isPlainFileName(value: string): boolean {
-  return (
-    value.length > 0 &&
-    value !== '.' &&
-    value !== '..' &&
-    !/[\\/]/.test(value) &&
-    !value.includes('\0')
-  );
-}
-
-function isSafeRelativePath(value: string): boolean {
-  if (value.trim() === '' || value.includes('\0')) return false;
-  if (value.startsWith('/') || value.startsWith('\\') || /^[A-Za-z]:/.test(value)) return false;
-  const segments = value.split(/[\\/]+/).filter((segment) => segment.length > 0);
-  if (segments.length === 0) return false;
-  return segments.every((segment) => segment !== '.' && segment !== '..');
-}
-
 export function validateConfig(value: unknown): AppConfig {
   const root = asObject(value, 'config');
   rejectUnknownKeys(root, ROOT_KEYS, 'config');
@@ -146,11 +114,17 @@ export function validateConfig(value: unknown): AppConfig {
 
   const storageRaw = asObject(root.storage, 'config.storage');
   rejectUnknownKeys(storageRaw, SECTION_KEYS.storage, 'config.storage');
-  const fileName = readString(storageRaw, 'fileName', 'config.storage', { maxLength: 128 });
+  const fileName = readString(storageRaw, 'fileName', 'config.storage', {
+    minLength: CONFIG_BOUNDS.fileNameLength.min,
+    maxLength: CONFIG_BOUNDS.fileNameLength.max,
+  });
   if (!isPlainFileName(fileName)) {
     fail('config.storage.fileName', 'must be a plain file name without path separators', { received: fileName });
   }
-  const directory = readString(storageRaw, 'directory', 'config.storage', { maxLength: 260 });
+  const directory = readString(storageRaw, 'directory', 'config.storage', {
+    minLength: CONFIG_BOUNDS.directoryLength.min,
+    maxLength: CONFIG_BOUNDS.directoryLength.max,
+  });
   if (!isSafeRelativePath(directory)) {
     fail('config.storage.directory', 'must be a safe relative directory path', { received: directory });
   }
