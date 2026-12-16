@@ -1,12 +1,16 @@
-import { NotFoundError, StorageError, ValidationError } from './errors.ts';
-import type { AppConfig } from './config.ts';
-import type { CreateNoteInput, Note, NoteLimits, NoteSummary } from './note.ts';
-import { buildNote, createNoteSummary, matchesQuery, normalizeNoteInput, normalizeTag } from './note.ts';
+import { StorageError, ValidationError } from './errors.ts';
+import type { AppConfig, NotesSettings } from './models/config.ts';
+import { toNotesSettings } from './models/config.ts';
+import type { CreateNoteInput, Note, NoteLimits, NoteSummary } from './models/note.ts';
+import { buildNote, normalizeNoteInput, normalizeTag } from './note.ts';
+import { appendNote, collectNoteIds, removeNoteById } from './note-collection.ts';
+import { filterNotesByTag, resolveNote, searchNotes, sortByRecency, summarizeNotes } from './note-query.ts';
 import type { NoteStore } from './store.ts';
+import { MAX_ID_ATTEMPTS, MAX_SEARCH_QUERY_LENGTH } from './constants.ts';
 import { createId } from '../utils/ids.ts';
 import { requireInteger, requireString } from '../utils/validate.ts';
 
-const MAX_ID_ATTEMPTS = 5;
+export { resolveNote } from './note-query.ts';
 
 export interface NotesServiceOptions {
   store: NoteStore;
@@ -25,36 +29,12 @@ export interface SearchOptions {
 }
 
 /**
- * Resolve a full id or a unique id prefix against a list of notes.
+ * Orchestrates note use cases over a {@link NoteStore}.
+ *
+ * The service itself only coordinates: validation and note construction live
+ * in `note.ts`, collection updates in `note-collection.ts`, query helpers in
+ * `note-query.ts` and settings projection in `models/config.ts`.
  */
-export function resolveNote(notes: readonly Note[], idOrPrefix: unknown): Note {
-  const query = requireString(idOrPrefix, 'note id', { min: 1, max: 64 });
-  const exact = notes.find((note) => note.id === query);
-  if (exact !== undefined) return exact;
-  const matches = notes
-    .filter((note) => note.id.startsWith(query))
-    .sort((left, right) => left.id.localeCompare(right.id));
-  if (matches.length === 1) return matches[0];
-  if (matches.length === 0) {
-    throw new NotFoundError(`No note matches "${query}"`, { id: query });
-  }
-  const ids = matches.map((note) => note.id);
-  throw new ValidationError(`Note id prefix "${query}" is ambiguous: ${ids.join(', ')}`, {
-    id: query,
-    matches: ids,
-  });
-}
-
-function sortByRecency(notes: readonly Note[]): Note[] {
-  return [...notes].sort((left, right) => {
-    const updated = Date.parse(right.updatedAt) - Date.parse(left.updatedAt);
-    if (updated !== 0) return updated;
-    const created = Date.parse(right.createdAt) - Date.parse(left.createdAt);
-    if (created !== 0) return created;
-    return left.id.localeCompare(right.id);
-  });
-}
-
 export class NotesService {
   readonly config: AppConfig;
   private readonly store: NoteStore;
@@ -83,8 +63,12 @@ export class NotesService {
     this.generateId = options.generateId ?? ((idOptions) => createId(idOptions));
   }
 
+  get settings(): NotesSettings {
+    return toNotesSettings(this.config);
+  }
+
   get limits(): NoteLimits {
-    return this.config.notes;
+    return this.settings.limits;
   }
 
   get storeLocation(): string {
@@ -94,7 +78,7 @@ export class NotesService {
   async add(input: CreateNoteInput): Promise<Note> {
     const notes = await this.store.readAll();
     const note = this.buildNewNote(input, notes);
-    await this.store.writeAll([...notes, note]);
+    await this.store.writeAll(appendNote(notes, note));
     return note;
   }
 
