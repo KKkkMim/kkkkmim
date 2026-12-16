@@ -45,6 +45,21 @@ export interface ParsedInvocation {
   help: boolean;
 }
 
+/**
+ * True when the invocation carries note-payload options (`--title`, `--body`,
+ * `--tag`, `--limit`). Used to reject them on `help`/`version` and to check
+ * per-command support.
+ */
+export function hasPayloadOptions(invocation: ParsedInvocation): boolean {
+  const { options } = invocation;
+  return (
+    options.title !== undefined ||
+    options.body !== undefined ||
+    options.tags.length > 0 ||
+    options.limit !== undefined
+  );
+}
+
 type ValueField = 'title' | 'body' | 'tag' | 'limit' | 'dataDir' | 'configFile';
 
 const VALUE_FLAGS: Record<string, ValueField> = {

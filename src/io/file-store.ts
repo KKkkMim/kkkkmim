@@ -3,19 +3,23 @@ import { dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { STORE_FORMAT_VERSION } from '../core/constants.ts';
 import { StorageError, ValidationError } from '../core/errors.ts';
-import type { Note, NoteLimits } from '../core/note.ts';
-import { DEFAULT_NOTE_LIMITS, validateNote } from '../core/note.ts';
+import type { Note, NoteLimits } from '../core/models/note.ts';
+import { DEFAULT_NOTE_LIMITS } from '../core/models/note.ts';
+import { validateNote } from '../core/note.ts';
 import type { NoteStore } from '../core/store.ts';
 import { getErrorCode, getErrorMessage } from '../utils/errors.ts';
 import { describeType, isPlainObject } from '../utils/validate.ts';
 
-export const STORE_FORMAT_VERSION = 1;
+export { STORE_FORMAT_VERSION };
 
-interface StoreDocument {
+export interface StoreDocument {
   version: number;
   notes: Note[];
 }
 
+/**
+ * Validate raw parsed JSON from a notes file into immutable notes.
+ */
 export function decodeStoreDocument(value: unknown, limits: NoteLimits, sourceLabel: string): Note[] {
   if (!isPlainObject(value)) {
     throw new StorageError(`${sourceLabel} must contain a JSON object`, {
@@ -54,6 +58,22 @@ export function decodeStoreDocument(value: unknown, limits: NoteLimits, sourceLa
     notes.push(note);
   }
   return notes;
+}
+
+/**
+ * Validate notes and wrap them in the versioned persistence document.
+ */
+export function encodeStoreDocument(notes: readonly Note[], limits: NoteLimits = DEFAULT_NOTE_LIMITS): StoreDocument {
+  const validated = notes.map((note, index) => {
+    try {
+      return validateNote(note, limits);
+    } catch (error) {
+      throw new StorageError(`Refusing to persist invalid note at index ${index}: ${getErrorMessage(error)}`, {
+        index,
+      });
+    }
+  });
+  return { version: STORE_FORMAT_VERSION, notes: validated };
 }
 
 export class FileNoteStore implements NoteStore {
@@ -99,16 +119,7 @@ export class FileNoteStore implements NoteStore {
     if (!Array.isArray(notes)) {
       throw new StorageError('notes must be an array', { received: describeType(notes) });
     }
-    const validated = notes.map((note, index) => {
-      try {
-        return validateNote(note, this.limits);
-      } catch (error) {
-        throw new StorageError(`Refusing to persist invalid note at index ${index}: ${getErrorMessage(error)}`, {
-          index,
-        });
-      }
-    });
-    const document: StoreDocument = { version: STORE_FORMAT_VERSION, notes: validated };
+    const document = encodeStoreDocument(notes, this.limits);
     const serialized = `${JSON.stringify(document, null, 2)}\n`;
     const tempPath = `${this.filePath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
     try {
