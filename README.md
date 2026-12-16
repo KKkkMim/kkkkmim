@@ -1,5 +1,192 @@
 
 # kkkkmim
 
-Personal developer notes and sandbox.
+Personal developer notes CLI and sandbox, organized as a dependency-light Node.js (TypeScript, ESM) project.
 
+## Features
+
+- Create, list, show, search and remove notes from a single JSON file.
+- Strict validation for titles, bodies, tags, ids and timestamps.
+- Tag filtering, id-prefix matching and case-insensitive full-text search.
+- Layered configuration: bundled defaults in `config/default.json`, optional partial user overrides via `--config`.
+- Machine-readable `--json` output for every query command.
+- Typed error model with predictable exit codes.
+
+## Requirements
+
+- Node.js `>= 22.18.0` (runs `.ts` files directly through native type stripping; no build step).
+
+## Quick start
+
+```bash
+# Run the CLI directly
+node src/cli/index.ts add --title "Release checklist" --body "Run the full test suite" --tag work --tag release
+node src/cli/index.ts list
+node src/cli/index.ts search release
+node src/cli/index.ts show <id-prefix>  # a unique id prefix is enough
+node src/cli/index.ts remove <id>
+
+# Or expose the `kkkkmim` binary declared in package.json "bin"
+npm link
+kkkkmim list
+```
+
+By default notes are stored in `~/.kkkkmim/notes.json`. Override the location for a single run with `--data-dir <path>`.
+
+## Commands
+
+| Command | Description | Key options |
+| --- | --- | --- |
+| `add` | Create a note | `-t, --title <text>` (required), `-b, --body <text>`, `-g, --tag <tag>` (repeatable) |
+| `list` | List notes, most recently updated first | `-l, --limit <n>`, `-g, --tag <tag>` |
+| `show <id-or-prefix>` | Print one note | |
+| `search <query...>` | Search title, body and tags | `-l, --limit <n>` |
+| `remove <id-or-prefix>` | Delete one note | |
+| `config` | Print the resolved configuration as JSON | |
+| `help [command]` | Show general or command help | |
+| `version` | Print the version | |
+
+Global options:
+
+| Option | Description |
+| --- | --- |
+| `-j, --json` | Print machine-readable JSON output |
+| `--data-dir <path>` | Directory holding the notes file (default: `<home>/<config.storage.directory>`) |
+| `--config <path>` | Partial JSON config merged over `config/default.json` |
+| `-h, --help` | Show help (also works per command, e.g. `add --help`) |
+| `-v, --version` | Print the version |
+
+Command aliases: `ls` → `list`, `rm` → `remove`, `get` → `show`, `find` → `search`.
+
+### Examples
+
+```bash
+# JSON output
+node src/cli/index.ts add --title "Deploy notes" --body "Check CI first" --tag ops --json
+node src/cli/index.ts list --json --limit 5
+node src/cli/index.ts search deploy --json
+
+# Filter by tag (tags are lowercased and de-duplicated)
+node src/cli/index.ts list --tag ops
+
+# Custom data directory and user config
+node src/cli/index.ts config --config ./my-config.json
+node src/cli/index.ts list --config ./my-config.json --data-dir ./notes-data
+```
+
+## Project layout
+
+```text
+.
+├── config/
+│   └── default.json          # bundled default configuration (single source of defaults)
+├── docs/
+│   └── architecture.md       # layering, data flow, extension guide
+├── src/
+│   ├── core/                 # domain logic; no CLI or filesystem concerns
+│   │   ├── config.ts         # AppConfig types, validateConfig, mergeConfig
+│   │   ├── errors.ts         # AppError hierarchy and error codes
+│   │   ├── note.ts           # Note model, validation, summaries, search matching
+│   │   ├── notes-service.ts  # use cases: add, list, get, search, remove
+│   │   └── store.ts          # NoteStore port implemented by io adapters
+│   ├── io/                   # adapters around the outside world
+│   │   ├── config.ts         # load bundled + user configuration files
+│   │   └── file-store.ts     # atomic JSON file implementation of NoteStore
+│   ├── cli/                  # thin entry point and presentation
+│   │   ├── index.ts          # executable entry (`#!/usr/bin/env node`)
+│   │   ├── main.ts           # bootstrap + dispatch + exit codes
+│   │   ├── args.ts           # pure argument parser
+│   │   ├── commands.ts       # command handlers over NotesService
+│   │   ├── help.ts           # help text
+│   │   ├── render.ts         # text/JSON rendering
+│   │   ├── io.ts             # stdout/stderr abstraction
+│   │   └── version.ts        # app name and version constants
+│   └── utils/                # reusable primitives
+│       ├── dates.ts          # ISO timestamp validation and formatting
+│       ├── errors.ts         # generic error helpers
+│       ├── ids.ts            # id generation and validation
+│       └── validate.ts       # string/integer/object guards
+└── tests/                    # node:test suites (unit + CLI integration)
+```
+
+Dependency direction: `cli → core → utils` and `cli → io → core`. The `core` layer never imports from `cli` or `io`.
+
+## Configuration
+
+Defaults live in [`config/default.json`](config/default.json):
+
+```json
+{
+  "version": 1,
+  "storage": { "fileName": "notes.json", "directory": ".kkkkmim" },
+  "notes": {
+    "maxTitleLength": 120,
+    "maxBodyLength": 5000,
+    "maxTagLength": 32,
+    "maxTags": 10,
+    "defaultListLimit": 20,
+    "maxListLimit": 200,
+    "idPrefix": "n",
+    "idLength": 8
+  },
+  "output": { "dateFormat": "iso", "prettyJson": true }
+}
+```
+
+User configuration files are partial: any subset of keys is merged over the defaults and the merged result is validated. Unknown keys and out-of-range values are rejected with `CONFIG_ERROR`.
+
+```json
+{
+  "notes": { "defaultListLimit": 5 },
+  "output": { "dateFormat": "date", "prettyJson": false }
+}
+```
+
+- `storage.fileName` must be a plain file name (no path separators).
+- `storage.directory` must be a safe relative path; it is resolved against the home directory unless `--data-dir` is given.
+- `notes.idPrefix` may contain letters and digits only; `idLength` must be between 4 and 64.
+- `output.dateFormat` accepts `iso`, `date` (`YYYY-MM-DD`) or `datetime` (`YYYY-MM-DD HH:MM:SS UTC`).
+
+## Data format
+
+Notes are persisted atomically (write to a temporary file, then rename) as:
+
+```json
+{
+  "version": 1,
+  "notes": [
+    {
+      "id": "n-a1b2c3d4",
+      "title": "Release checklist",
+      "body": "Run the full test suite",
+      "tags": ["release", "work"],
+      "createdAt": "2026-12-16T14:06:01.000Z",
+      "updatedAt": "2026-12-16T14:06:01.000Z"
+    }
+  ]
+}
+```
+
+A missing file is treated as an empty note list. Invalid JSON, an unsupported format version, invalid records or duplicate ids are reported as `STORAGE_ERROR` and never silently overwritten.
+
+## Error handling and exit codes
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Success |
+| `2` | Usage error (`USAGE_ERROR`): bad command, unknown option, missing/invalid option value |
+| `1` | Any other failure: `VALIDATION_ERROR`, `NOT_FOUND`, `STORAGE_ERROR`, `CONFIG_ERROR`, unexpected errors |
+
+Errors are printed to stderr as `<CODE>: <message>`. Notes are addressed by full id or by a unique id prefix; ambiguous prefixes fail with `VALIDATION_ERROR` listing the matching ids.
+
+## Testing
+
+```bash
+npm test
+# or directly:
+node --test tests/*.test.ts
+```
+
+The suite covers utils, configuration validation/merging, the note model, the JSON file store, the notes service and end-to-end CLI behaviour (all CLI tests use temporary directories).
+
+See [`docs/architecture.md`](docs/architecture.md) for layering details and [CHANGELOG.md](CHANGELOG.md) for change history.

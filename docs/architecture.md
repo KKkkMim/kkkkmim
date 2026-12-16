@@ -1,0 +1,83 @@
+# Architecture
+
+## Goals
+
+- Keep domain rules (notes, configuration, validation) independent from the CLI and from filesystem details.
+- Make every boundary validate its input and fail with a typed error.
+- Keep the CLI entry point thin: parse arguments, bootstrap dependencies, dispatch, map errors to exit codes.
+- Stay dependency-free and runnable directly with Node.js 22+ (native TypeScript type stripping, ESM, `node:test`).
+
+## Layers and dependency direction
+
+```text
+src/cli  ──▶ src/io ──▶ src/core ──▶ src/utils
+   │                       ▲
+   └───────────────────────┘
+```
+
+- `src/utils/` holds small, side-effect-free primitives (`validate.ts`, `ids.ts`, `dates.ts`, `errors.ts`). Utils may reference `core/errors.ts` for typed exceptions; they do not depend on CLI or IO.
+- `src/core/` holds the domain model and use cases:
+  - `errors.ts`: `AppError` base class and concrete subclasses with codes `VALIDATION_ERROR`, `NOT_FOUND`, `STORAGE_ERROR`, `CONFIG_ERROR`, `USAGE_ERROR`.
+  - `config.ts`: `AppConfig` types, `validateConfig`, `mergeConfig`. Pure functions; no file access.
+  - `note.ts`: `Note` model, field normalization (`normalizeNoteInput`, `buildNote`, `createNote`), storage validation (`validateNote`), summaries and query matching.
+  - `store.ts`: `NoteStore` port (`readAll`, `writeAll`, `describe`).
+  - `notes-service.ts`: `NotesService` use cases (`add`, `list`, `get`, `search`, `remove`) and id resolution (`resolveNote`).
+- `src/io/` holds adapters:
+  - `config.ts`: reads `config/default.json` relative to the module URL and merges an optional user file.
+  - `file-store.ts`: `FileNoteStore`, an atomic JSON-file implementation of `NoteStore` with format versioning and corruption checks.
+- `src/cli/` is the presentation and composition layer:
+  - `args.ts`: pure argument parser returning a `ParsedInvocation`, throwing `UsageError` for malformed input.
+  - `help.ts`, `render.ts`, `io.ts`, `version.ts`: presentation helpers.
+  - `commands.ts`: validates command-specific option combinations and calls `NotesService`.
+  - `main.ts`: composition root. Loads config, resolves the data directory, wires `FileNoteStore` + `NotesService`, dispatches, and converts errors to exit codes. Dependencies `io` and environment (`homeDir`, `cwd`) are injectable for tests.
+  - `index.ts`: executable stub that sets `process.exitCode`.
+
+## Request lifecycle
+
+1. `parseArgs(argv)` converts raw tokens into a `ParsedInvocation` (command, positionals, options, flags). Unknown commands/options, missing option values and flags that receive inline values fail immediately with `USAGE_ERROR`.
+2. `version` and `help` short-circuit before any configuration or storage access.
+3. For action commands, `loadConfig(configPath?)` validates `config/default.json` and merges the optional user config. Unknown keys or invalid values raise `CONFIG_ERROR`.
+4. The data directory is resolved: `--data-dir` (relative to `cwd`) or `<homeDir>/<config.storage.directory>`.
+5. `FileNoteStore` is constructed with the resolved file path and note limits; `NotesService` is constructed with the store and config.
+6. `executeCommand` validates command-specific arguments/options (for example, rejecting `--title` on `list`) and invokes the service. Output is rendered as text or JSON.
+7. Errors are reported by `main` as `<CODE>: <message>` on stderr with exit code `2` for usage errors and `1` for all other `AppError`s or unexpected failures.
+
+## Validation and error boundaries
+
+| Boundary | Validation | Failure |
+| --- | --- | --- |
+| CLI arguments | `parseArgs`, command handlers (`assertPositionalCount`, `rejectUnsupportedOptions`, `parseLimitOption`) | `UsageError` |
+| User configuration | `validateConfig` / `mergeConfig` (types, ranges, cross-field limits, safe paths, unknown keys) | `ConfigError` |
+| Note input | `normalizeNoteInput` (title/body lengths, tag normalization and limits, line ending normalization) | `ValidationError` |
+| Note lookup | `resolveNote` (exact id, unique prefix, empty/overlong input) | `NotFoundError` / `ValidationError` |
+| Storage read | `decodeStoreDocument` (JSON object, format version, per-note validation, duplicate ids) | `StorageError` |
+| Storage write | `FileNoteStore.writeAll` re-validates notes, writes to a temp file and renames atomically | `StorageError` |
+
+Notes are immutable (`Object.freeze`) and timestamps are ISO-8601 UTC strings. Stored data is never coerced silently: invalid records cause the read to fail instead of being dropped.
+
+## Persistence format
+
+`notes.json` contains `{ "version": 1, "notes": [ ... ] }`. Missing files read as an empty list. Writes go to `<file>.<pid>.<random>.tmp` in the target directory and are renamed over the destination, so readers never observe a partially written file.
+
+## Configuration
+
+`config/default.json` is the single source of defaults. It is validated by the same `validateConfig` used for merged configs, so the bundled defaults cannot drift from the schema. User overrides are partial JSON objects; only known sections/keys are merged and the merged document is validated as a whole (for example `defaultListLimit <= maxListLimit`).
+
+## Testing strategy
+
+Tests use the built-in `node:test` runner with `node:assert/strict`:
+
+- `tests/utils.test.ts`: validation guards, id generation, date handling.
+- `tests/config.test.ts`: default config validity, config rejection cases, merging, loading files and IO errors.
+- `tests/note.test.ts`: note normalization, validation, summaries, search matching.
+- `tests/file-store.test.ts`: round-trips, overwrite semantics, corruption and invalid-note handling in temporary directories.
+- `tests/notes-service.test.ts`: use cases over an in-memory `NoteStore`, sorting/limits, id resolution, collision retries.
+- `tests/args.test.ts`: pure parser behaviour.
+- `tests/cli.test.ts`: end-to-end `main()` invocations with captured IO and temporary data/home directories.
+
+## Extension guide
+
+- New use case: add a method to `NotesService` operating through `NoteStore`; keep validation in `core`.
+- New command: extend `CommandName` and `parseArgs` in `args.ts`, add help text in `help.ts`, add allowed options and a handler case in `commands.ts`, then document it in `README.md` and `CHANGELOG.md`.
+- New storage backend: implement `NoteStore` under `src/io/` and wire it in `main.ts`.
+- New configuration field: add it to `config/default.json`, extend `SECTION_KEYS` and `validateConfig` (and `mergeConfig` automatically picks it up), then document the field.
