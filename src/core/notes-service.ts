@@ -87,13 +87,11 @@ export class NotesService {
       throw new ValidationError('list options must be an object');
     }
     const limit = this.resolveLimit(options.limit);
-    const tagFilter = options.tag === undefined ? undefined : normalizeTag(options.tag, this.limits, 'tag filter');
+    const tagFilter =
+      options.tag === undefined ? undefined : normalizeTag(options.tag, this.limits, 'tag filter');
     const notes = await this.store.readAll();
-    const filtered =
-      tagFilter === undefined ? notes : notes.filter((note) => note.tags.includes(tagFilter));
-    return sortByRecency(filtered)
-      .slice(0, limit)
-      .map((note) => createNoteSummary(note));
+    const filtered = tagFilter === undefined ? [...notes] : filterNotesByTag(notes, tagFilter);
+    return summarizeNotes(sortByRecency(filtered).slice(0, limit));
   }
 
   async get(idOrPrefix: string): Promise<Note> {
@@ -105,31 +103,30 @@ export class NotesService {
     if (options === null || typeof options !== 'object') {
       throw new ValidationError('search options must be an object');
     }
-    const normalizedQuery = requireString(query, 'search query', { min: 1, max: 200 });
+    const normalizedQuery = requireString(query, 'search query', { min: 1, max: MAX_SEARCH_QUERY_LENGTH });
     const limit = this.resolveLimit(options.limit);
     const notes = await this.store.readAll();
-    return sortByRecency(notes.filter((note) => matchesQuery(note, normalizedQuery)))
-      .slice(0, limit)
-      .map((note) => createNoteSummary(note));
+    return summarizeNotes(sortByRecency(searchNotes(notes, normalizedQuery)).slice(0, limit));
   }
 
   async remove(idOrPrefix: string): Promise<Note> {
     const notes = await this.store.readAll();
     const target = resolveNote(notes, idOrPrefix);
-    const remaining = notes.filter((note) => note.id !== target.id);
-    await this.store.writeAll(remaining);
+    await this.store.writeAll(removeNoteById(notes, target.id));
     return target;
   }
 
   private resolveLimit(limit: number | undefined): number {
-    if (limit === undefined) return this.config.notes.defaultListLimit;
-    return requireInteger(limit, 'limit', { min: 1, max: this.config.notes.maxListLimit });
+    const settings = this.settings;
+    if (limit === undefined) return settings.defaultListLimit;
+    return requireInteger(limit, 'limit', { min: 1, max: settings.maxListLimit });
   }
 
   private buildNewNote(input: CreateNoteInput, existing: readonly Note[]): Note {
-    const fields = normalizeNoteInput(input, this.limits);
-    const existingIds = new Set(existing.map((note) => note.id));
-    const { idPrefix, idLength } = this.config.notes;
+    const settings = this.settings;
+    const fields = normalizeNoteInput(input, settings.limits);
+    const existingIds = collectNoteIds(existing);
+    const { idPrefix, idLength } = settings;
     const now = this.now();
     for (let attempt = 0; attempt < MAX_ID_ATTEMPTS; attempt += 1) {
       const candidateId = this.generateId({ prefix: idPrefix, length: idLength });

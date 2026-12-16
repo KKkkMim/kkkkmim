@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { STORE_FORMAT_VERSION } from '../core/constants.ts';
 import { StorageError, ValidationError } from '../core/errors.ts';
 import type { Note, NoteLimits } from '../core/note.ts';
 import { DEFAULT_NOTE_LIMITS, validateNote } from '../core/note.ts';
