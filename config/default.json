@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "storage": {
+    "fileName": "notes.json",
+    "directory": ".kkkkmim"
+  },
+  "notes": {
+    "maxTitleLength": 120,
+    "maxBodyLength": 5000,
+    "maxTagLength": 32,
+    "maxTags": 10,
+    "defaultListLimit": 20,
+    "maxListLimit": 200,
+    "idPrefix": "n",
+    "idLength": 8
+  },
+  "output": {
+    "dateFormat": "iso",
+    "prettyJson": true
+  }
+}

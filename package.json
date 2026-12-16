@@ -1,0 +1,17 @@
+{
+  "name": "kkkkmim",
+  "version": "0.1.0",
+  "description": "Personal developer notes CLI with a modular core/io/cli layout",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "kkkkmim": "./src/cli/index.ts"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "start": "node src/cli/index.ts",
+    "test": "node --test tests/*.test.ts"
+  }
+}
