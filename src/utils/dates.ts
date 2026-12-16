@@ -1,4 +1,5 @@
 import { ValidationError } from '../core/errors.ts';
+import { describeType } from './validate.ts';
 
 const ISO_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
@@ -13,6 +14,19 @@ export function isDateDisplayFormat(value: unknown): value is DateDisplayFormat 
 export function isValidIsoTimestamp(value: unknown): value is string {
   if (typeof value !== 'string' || !ISO_TIMESTAMP_PATTERN.test(value)) return false;
   return Number.isFinite(Date.parse(value));
+}
+
+/**
+ * Require an ISO-8601 UTC timestamp string, throwing a ValidationError otherwise.
+ */
+export function requireIsoTimestamp(value: unknown, label = 'timestamp'): string {
+  if (!isValidIsoTimestamp(value)) {
+    throw new ValidationError(`${label} must be an ISO-8601 UTC timestamp`, {
+      label,
+      received: describeType(value),
+    });
+  }
+  return value;
 }
 
 export function toIsoTimestamp(date: Date = new Date()): string {

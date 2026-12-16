@@ -131,22 +131,23 @@ export function validateConfig(value: unknown): AppConfig {
 
   const notesRaw = asObject(root.notes, 'config.notes');
   rejectUnknownKeys(notesRaw, SECTION_KEYS.notes, 'config.notes');
-  const maxListLimit = readInteger(notesRaw, 'maxListLimit', 'config.notes', { min: 1, max: 1000 });
+  const maxListLimit = readInteger(notesRaw, 'maxListLimit', 'config.notes', CONFIG_BOUNDS.maxListLimit);
   const defaultListLimit = readInteger(notesRaw, 'defaultListLimit', 'config.notes', {
     min: 1,
     max: maxListLimit,
   });
-  const maxTitleLength = readInteger(notesRaw, 'maxTitleLength', 'config.notes', { min: 1, max: 1000 });
-  const maxBodyLength = readInteger(notesRaw, 'maxBodyLength', 'config.notes', { min: 1, max: 100000 });
-  const maxTagLength = readInteger(notesRaw, 'maxTagLength', 'config.notes', { min: 1, max: 100 });
-  const maxTags = readInteger(notesRaw, 'maxTags', 'config.notes', { min: 0, max: 100 });
+  const maxTitleLength = readInteger(notesRaw, 'maxTitleLength', 'config.notes', CONFIG_BOUNDS.maxTitleLength);
+  const maxBodyLength = readInteger(notesRaw, 'maxBodyLength', 'config.notes', CONFIG_BOUNDS.maxBodyLength);
+  const maxTagLength = readInteger(notesRaw, 'maxTagLength', 'config.notes', CONFIG_BOUNDS.maxTagLength);
+  const maxTags = readInteger(notesRaw, 'maxTags', 'config.notes', CONFIG_BOUNDS.maxTags);
   const idPrefix = readString(notesRaw, 'idPrefix', 'config.notes', {
-    minLength: 0,
-    maxLength: 12,
-    pattern: /^[A-Za-z0-9]*$/,
-    patternHint: 'must contain only letters and digits',
+    minLength: CONFIG_BOUNDS.idPrefixLength.min,
+    maxLength: CONFIG_BOUNDS.idPrefixLength.max,
   });
-  const idLength = readInteger(notesRaw, 'idLength', 'config.notes', { min: 4, max: 64 });
+  if (!isValidIdPrefix(idPrefix)) {
+    fail('config.notes.idPrefix', 'must contain only letters and digits', { received: idPrefix });
+  }
+  const idLength = readInteger(notesRaw, 'idLength', 'config.notes', CONFIG_BOUNDS.idLength);
 
   const outputRaw = asObject(root.output, 'config.output');
   rejectUnknownKeys(outputRaw, SECTION_KEYS.output, 'config.output');

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { ValidationError } from '../core/errors.ts';
-import { requireInteger } from './validate.ts';
+import { requireInteger, requireString } from './validate.ts';
 
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$/;
