@@ -1,53 +1,28 @@
 import { ValidationError } from './errors.ts';
-import { createId, isValidId } from '../utils/ids.ts';
-import { isValidIsoTimestamp, toIsoTimestamp } from '../utils/dates.ts';
+import { DEFAULT_ID_LENGTH, DEFAULT_ID_PREFIX, DEFAULT_PREVIEW_LENGTH } from './constants.ts';
+import type {
+  CreateNoteInput,
+  CreateNoteOptions,
+  NormalizedNoteInput,
+  Note,
+  NoteLimits,
+  NoteSummary,
+} from './models/note.ts';
+import { DEFAULT_NOTE_LIMITS } from './models/note.ts';
+import { createId, requireId } from '../utils/ids.ts';
+import { requireIsoTimestamp, toIsoTimestamp } from '../utils/dates.ts';
 import { assertPlainObject, describeType, requireString } from '../utils/validate.ts';
 
-export interface Note {
-  readonly id: string;
-  readonly title: string;
-  readonly body: string;
-  readonly tags: readonly string[];
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}
-
-export interface NoteLimits {
-  readonly maxTitleLength: number;
-  readonly maxBodyLength: number;
-  readonly maxTagLength: number;
-  readonly maxTags: number;
-}
-
-export const DEFAULT_NOTE_LIMITS: NoteLimits = Object.freeze({
-  maxTitleLength: 120,
-  maxBodyLength: 5000,
-  maxTagLength: 32,
-  maxTags: 10,
-});
-
-export const DEFAULT_PREVIEW_LENGTH = 80;
-
-export interface CreateNoteInput {
-  title: string;
-  body?: string;
-  tags?: readonly string[];
-}
-
-export interface CreateNoteOptions {
-  id?: string;
-  now?: Date;
-  limits?: NoteLimits;
-}
-
-export interface NoteSummary {
-  readonly id: string;
-  readonly title: string;
-  readonly tags: readonly string[];
-  readonly createdAt: string;
-  readonly updatedAt: string;
-  readonly preview: string;
-}
+export type {
+  CreateNoteInput,
+  CreateNoteOptions,
+  NormalizedNoteInput,
+  Note,
+  NoteLimits,
+  NoteSummary,
+} from './models/note.ts';
+export { DEFAULT_NOTE_LIMITS } from './models/note.ts';
+export { DEFAULT_PREVIEW_LENGTH };
 
 export function normalizeTag(value: unknown, limits: NoteLimits, label = 'tag'): string {
   const tag = requireString(value, label, { min: 1, max: limits.maxTagLength }).toLowerCase();
@@ -65,11 +40,7 @@ export function normalizeTags(tags: unknown, limits: NoteLimits): string[] {
   const normalized: string[] = [];
   const seen = new Set<string>();
   for (let index = 0; index < tags.length; index += 1) {
-    const rawTag = tags[index];
-    if (typeof rawTag !== 'string') {
-      throw new ValidationError(`tags[${index}] must be a string`, { index, received: describeType(rawTag) });
-    }
-    const tag = normalizeTag(rawTag, limits, `tags[${index}]`);
+    const tag = normalizeTag(tags[index], limits, `tags[${index}]`);
     if (!seen.has(tag)) {
       seen.add(tag);
       normalized.push(tag);
@@ -99,20 +70,6 @@ function normalizeBody(value: unknown, limits: NoteLimits, label: string): strin
   return body;
 }
 
-function normalizeId(value: unknown, label: string): string {
-  const id = requireString(value, label, { min: 2, max: 64 });
-  if (!isValidId(id)) {
-    throw new ValidationError(`${label} may only contain letters, digits, "_" and "-"`, { label, id });
-  }
-  return id;
-}
-
-export interface NormalizedNoteInput {
-  readonly title: string;
-  readonly body: string;
-  readonly tags: readonly string[];
-}
-
 /**
  * Validate and normalize user-supplied note fields without assigning identity
  * or timestamps. Throws ValidationError on any invalid field.
@@ -132,7 +89,7 @@ export function normalizeNoteInput(
  * Assemble an immutable note from normalized fields, a validated id and a timestamp.
  */
 export function buildNote(fields: NormalizedNoteInput, id: string, now: Date): Note {
-  const normalizedId = normalizeId(id, 'note id');
+  const normalizedId = requireId(id, 'note id');
   const timestamp = toIsoTimestamp(now);
   return Object.freeze({
     id: normalizedId,
@@ -150,7 +107,8 @@ export function buildNote(fields: NormalizedNoteInput, id: string, now: Date): N
 export function createNote(input: CreateNoteInput, options: CreateNoteOptions = {}): Note {
   const limits = options.limits ?? DEFAULT_NOTE_LIMITS;
   const fields = normalizeNoteInput(input, limits);
-  const id = options.id === undefined ? createId({ prefix: 'n', length: 8 }) : options.id;
+  const id =
+    options.id === undefined ? createId({ prefix: DEFAULT_ID_PREFIX, length: DEFAULT_ID_LENGTH }) : options.id;
   return buildNote(fields, id, options.now ?? new Date());
 }
 
@@ -160,7 +118,7 @@ export function createNote(input: CreateNoteInput, options: CreateNoteOptions = 
  */
 export function validateNote(value: unknown, limits: NoteLimits = DEFAULT_NOTE_LIMITS): Note {
   const source = assertPlainObject(value, 'stored note');
-  const id = normalizeId(source.id, 'note.id');
+  const id = requireId(source.id, 'note.id');
   const title = requireString(source.title, 'note.title', { min: 1, max: limits.maxTitleLength });
   const body = normalizeBody(source.body, limits, 'note.body');
   if (source.tags === undefined) {
@@ -183,16 +141,6 @@ export function validateNote(value: unknown, limits: NoteLimits = DEFAULT_NOTE_L
     createdAt,
     updatedAt,
   });
-}
-
-function requireIsoTimestamp(value: unknown, label: string): string {
-  if (!isValidIsoTimestamp(value)) {
-    throw new ValidationError(`${label} must be an ISO-8601 UTC timestamp`, {
-      label,
-      received: describeType(value),
-    });
-  }
-  return value;
 }
 
 export function createNoteSummary(note: Note, previewLength: number = DEFAULT_PREVIEW_LENGTH): NoteSummary {
