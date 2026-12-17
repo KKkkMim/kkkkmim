@@ -57,10 +57,14 @@ src/cli  ──▶ src/io ──▶ src/core ──▶ src/utils
 | Note input | `normalizeNoteInput` (unknown keys, title/body lengths, tag normalization and limits, line ending normalization), `validateNoteLimits`, `createNote` options | `ValidationError` |
 | Stored note record | `validateNote` (exact key set, id format, title/body lengths, tag limits, ISO timestamps, `updatedAt >= createdAt`) | `ValidationError` |
 | Note lookup | `resolveNote` (exact id, unique prefix, empty/overlong input) | `NotFoundError` / `ValidationError` |
+| Collections and queries | `requireNoteList` / `requireNoteRecord`, duplicate-id check in `appendNote`, non-empty search/tag criteria | `ValidationError` |
+| Service boundary | `NotesService` constructor (store shape, config limits, callable `now`/`generateId`); `add`/`get`/`remove`/`list`/`search` validate before reading or writing storage | `ValidationError` / `StorageError` |
 | Storage read | `decodeStoreDocument` (JSON object, format version, per-note validation, duplicate ids) | `StorageError` |
 | Storage write | `encodeStoreDocument` re-validates notes; `FileNoteStore.writeAll` writes to a temp file and renames atomically | `StorageError` |
 
-Notes are immutable (`Object.freeze`) and timestamps are ISO-8601 UTC strings. Stored data is never coerced silently: invalid records cause the read to fail instead of being dropped.
+All validation helpers throw `AppError` subclasses carrying a stable `code`, frozen structured `details` and an optional `cause`; `serializeError` / `toAppError` in `core/errors.ts` convert untrusted thrown values at adapter boundaries.
+
+Notes are immutable (`Object.freeze`) and timestamps are ISO-8601 UTC strings. Stored data is never coerced silently: invalid records cause the read to fail instead of being dropped. Validated configurations are additionally deep-frozen by `sanitizeConfig`, so runtime settings are immutable snapshots.
 
 ## Persistence format
 
@@ -75,6 +79,9 @@ Notes are immutable (`Object.freeze`) and timestamps are ISO-8601 UTC strings. S
 Tests use the built-in `node:test` runner with `node:assert/strict`:
 
 - `tests/utils.test.ts`: validation guards, id generation, date handling.
+- `tests/validators.test.ts`: boundary validators (`requirePresent`, `requireBoundedString`, `requireChoice`, `requireIntegerInRange`, `requireLimit`, `requireFunction`, `requireArray`, `requireIdentifier`, `requirePrefix`, `findUnknownKeys`/`rejectUnknownKeys`, `hasDefinedKey`).
+- `tests/errors.test.ts`: error code constants, subclass hierarchy, frozen details, `cause`, `toJSON`, `isAppError`, `toAppError`, `serializeError`.
+- `tests/boundaries.test.ts`: missing/dangerous config keys, frozen `sanitizeConfig` snapshots, note/record/collection/query/service boundary guards and fail-fast behavior.
 - `tests/guards.test.ts`: `requireId`, `isValidIdPrefix`, `requireIsoTimestamp`, plain-file-name and safe-relative-path predicates.
 - `tests/config.test.ts`: default config validity, config rejection cases, merging, loading files and IO errors.
 - `tests/note.test.ts`: note normalization, validation, summaries, search matching.

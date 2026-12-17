@@ -85,8 +85,9 @@ node src/cli/index.ts list --config ./my-config.json --data-dir ./notes-data
 ├── src/
 │   ├── core/                 # domain logic; no CLI or filesystem concerns
 │   │   ├── constants.ts      # shared constants (limits, bounds, versions)
-│   │   ├── config.ts         # validateConfig and mergeConfig
-│   │   ├── errors.ts         # AppError hierarchy and error codes
+│   │   ├── config.ts         # validateConfig, sanitizeConfig, mergeConfig, freezeConfig
+│   │   ├── errors.ts         # AppError hierarchy, error codes, toAppError/serializeError
+│   │   ├── validators.ts     # reusable boundary guards (objects, strings, ranges, ids, keys)
 │   │   ├── models/           # pure type definitions and projections
 │   │   │   ├── config.ts     # AppConfig types, toNotesSettings
 │   │   │   ├── note.ts       # Note/NoteSummary types, DEFAULT_NOTE_LIMITS
@@ -112,10 +113,10 @@ node src/cli/index.ts list --config ./my-config.json --data-dir ./notes-data
 │   │   └── version.ts        # app name and version constants
 │   └── utils/                # reusable primitives (no CLI/IO imports)
 │       ├── dates.ts          # ISO timestamp validation, requirements and formatting
-│       ├── errors.ts         # generic error helpers
+│       ├── errors.ts         # back-compat re-exports of the core error helpers
 │       ├── ids.ts            # id generation, validation, prefix bounds
 │       ├── paths.ts          # plain file name and safe relative path predicates
-│       └── validate.ts       # string/integer/object guards
+│       └── validate.ts       # primitive string/integer/array guards
 └── tests/                    # node:test suites (unit + CLI integration)
 ```
 
@@ -143,7 +144,9 @@ Defaults live in [`config/default.json`](config/default.json):
 }
 ```
 
-User configuration files are partial: any subset of keys is merged over the defaults and the merged result is validated. Unknown keys and out-of-range values are rejected with `CONFIG_ERROR`.
+User configuration files are partial: any subset of keys is merged over the defaults and the merged result is validated. Unknown keys, missing required values, prototype-polluting keys (`__proto__`, `constructor`, `prototype`), unsafe integers and out-of-range values are rejected with `CONFIG_ERROR`, and the message names the failing path (for example `config.notes.maxTags: is required (missing value)`).
+
+Loaded configurations are passed through `sanitizeConfig`, which validates, normalizes and deep-freezes the document so shared settings cannot be mutated accidentally. The bundled `config/default.json` is validated by the same schema, so defaults cannot drift from the validation rules.
 
 ```json
 {
@@ -189,6 +192,15 @@ A missing file is treated as an empty note list. Invalid JSON, an unsupported fo
 
 Errors are printed to stderr as `<CODE>: <message>`. Notes are addressed by full id or by a unique id prefix; ambiguous prefixes fail with `VALIDATION_ERROR` listing the matching ids.
 
+All expected failures derive from `AppError` (`ValidationError`, `NotFoundError`, `StorageError`, `ConfigError`, `UsageError`). Each instance carries:
+
+- a stable `code` (`VALIDATION_ERROR`, `NOT_FOUND`, `STORAGE_ERROR`, `CONFIG_ERROR`, `USAGE_ERROR`);
+- frozen, structured `details` describing the offending field/value (for example `{ path, received }`);
+- an optional `cause` when a lower-level error is wrapped by `toAppError`;
+- `toJSON()` / `serializeError()` for JSON-safe diagnostics without stack traces.
+
+Boundary guards live in `src/core/validators.ts` (`requireObject`, `requirePresent`, `requireBoundedString`, `requireText`, `requireChoice`, `requireIntegerInRange`, `requireLimit`, `requireFunction`, `requireArray`, `requireIdentifier`, `requirePrefix`, `rejectUnknownKeys`). Note input, stored notes, collection/query helpers and `NotesService` validate their inputs before doing any work or touching storage, so invalid requests fail fast with an actionable `ValidationError`. Note records and input objects reject unknown keys to catch typos early.
+
 ## Testing
 
 ```bash
@@ -197,6 +209,6 @@ npm test
 node --test tests/*.test.ts
 ```
 
-The suite covers utils, configuration validation/merging, the note model, the JSON file store, the notes service and end-to-end CLI behaviour (all CLI tests use temporary directories).
+The suite covers utils, validators, the error hierarchy, boundary guards for config/notes/collection/query/service, configuration validation/merging/sanitization, the note model, the JSON file store, the notes service and end-to-end CLI behaviour (all CLI tests use temporary directories).
 
 See [`docs/architecture.md`](docs/architecture.md) for layering details and [CHANGELOG.md](CHANGELOG.md) for change history.
