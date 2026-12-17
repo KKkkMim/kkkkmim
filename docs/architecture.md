@@ -15,13 +15,17 @@ src/cli  ──▶ src/io ──▶ src/core ──▶ src/utils
    └───────────────────────┘
 ```
 
-- `src/utils/` holds small, side-effect-free primitives (`validate.ts`, `ids.ts`, `dates.ts`, `errors.ts`). Utils may reference `core/errors.ts` for typed exceptions; they do not depend on CLI or IO.
+- `src/utils/` holds small, side-effect-free primitives (`validate.ts`, `ids.ts`, `dates.ts`, `paths.ts`, `errors.ts`). Utils may reference `core/errors.ts` for typed exceptions; they do not depend on CLI or IO.
 - `src/core/` holds the domain model and use cases:
+  - `constants.ts`: shared constants — schema/format versions (`CONFIG_VERSION`, `STORE_FORMAT_VERSION`), default id settings (`DEFAULT_ID_PREFIX`, `DEFAULT_ID_LENGTH`), retry/search/preview limits and `CONFIG_BOUNDS`.
+  - `models/`: pure type definitions and projections — `note.ts` (`Note`, `NoteLimits`, `NoteSummary`, `DEFAULT_NOTE_LIMITS`), `config.ts` (`AppConfig`, section configs, `NotesSettings`, `toNotesSettings`) and an `index.ts` barrel.
   - `errors.ts`: `AppError` base class and concrete subclasses with codes `VALIDATION_ERROR`, `NOT_FOUND`, `STORAGE_ERROR`, `CONFIG_ERROR`, `USAGE_ERROR`.
-  - `config.ts`: `AppConfig` types, `validateConfig`, `mergeConfig`. Pure functions; no file access.
-  - `note.ts`: `Note` model, field normalization (`normalizeNoteInput`, `buildNote`, `createNote`), storage validation (`validateNote`), summaries and query matching.
+  - `config.ts`: `validateConfig`, `mergeConfig`. Pure functions; no file access. Uses path/id predicates from `src/utils/paths.ts` and `src/utils/ids.ts`.
+  - `note.ts`: field normalization (`normalizeTag`, `normalizeNoteInput`, `buildNote`, `createNote`), storage validation (`validateNote`), summaries (`createNoteSummary`) and query matching (`matchesQuery`). Uses `requireId` and `requireIsoTimestamp` from utils and re-exports model types.
+  - `note-query.ts`: pure query helpers — `resolveNote`, `sortByRecency`, `filterNotesByTag`, `searchNotes`, `summarizeNotes`.
+  - `note-collection.ts`: pure immutable collection helpers — `collectNoteIds`, `appendNote`, `removeNoteById`.
   - `store.ts`: `NoteStore` port (`readAll`, `writeAll`, `describe`).
-  - `notes-service.ts`: `NotesService` use cases (`add`, `list`, `get`, `search`, `remove`) and id resolution (`resolveNote`).
+  - `notes-service.ts`: `NotesService` use cases (`add`, `list`, `get`, `search`, `remove`). Coordinates the store with the modules above; exposes `settings` (projected via `toNotesSettings`) and re-exports `resolveNote` for compatibility.
 - `src/io/` holds adapters:
   - `config.ts`: reads `config/default.json` relative to the module URL and merges an optional user file.
   - `file-store.ts`: `FileNoteStore`, an atomic JSON-file implementation of `NoteStore` with format versioning and corruption checks.
