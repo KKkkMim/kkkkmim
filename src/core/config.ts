@@ -116,9 +116,17 @@ function readBoolean(source: Record<string, unknown>, key: string, path: string)
   return value;
 }
 
+/**
+ * Validate an untrusted configuration document and return a normalized
+ * {@link AppConfig}. Throws {@link ConfigError} with the failing path and
+ * actionable detail on the first malformed value.
+ */
 export function validateConfig(value: unknown): AppConfig {
   const root = asObject(value, 'config');
   rejectUnknownKeys(root, ROOT_KEYS, 'config');
+  if (root.version === undefined) {
+    fail('config.version', MISSING_MESSAGE, { received: 'undefined' });
+  }
   if (root.version !== CONFIG_VERSION) {
     fail('config.version', `must be ${CONFIG_VERSION}`, { received: root.version });
   }
@@ -163,6 +171,9 @@ export function validateConfig(value: unknown): AppConfig {
   const outputRaw = asObject(root.output, 'config.output');
   rejectUnknownKeys(outputRaw, SECTION_KEYS.output, 'config.output');
   const dateFormat = outputRaw.dateFormat;
+  if (dateFormat === undefined) {
+    fail('config.output.dateFormat', MISSING_MESSAGE, { received: 'undefined' });
+  }
   if (!isDateDisplayFormat(dateFormat)) {
     fail('config.output.dateFormat', 'must be one of: iso, date, datetime', { received: dateFormat });
   }
@@ -183,6 +194,26 @@ export function validateConfig(value: unknown): AppConfig {
     },
     output: { dateFormat, prettyJson },
   };
+}
+
+/**
+ * Recursively freeze a resolved configuration so later code cannot mutate
+ * shared settings by accident.
+ */
+export function freezeConfig(config: AppConfig): AppConfig {
+  Object.freeze(config.storage);
+  Object.freeze(config.notes);
+  Object.freeze(config.output);
+  return Object.freeze(config);
+}
+
+/**
+ * Validate, normalize and deep-freeze an untrusted configuration document.
+ * Use this at IO boundaries so downstream code always receives an immutable
+ * snapshot with every key guaranteed to be present and in range.
+ */
+export function sanitizeConfig(value: unknown): AppConfig {
+  return freezeConfig(validateConfig(value));
 }
 
 /**

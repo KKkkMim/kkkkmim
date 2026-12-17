@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { AppConfig } from '../core/config.ts';
-import { mergeConfig, validateConfig } from '../core/config.ts';
+import { mergeConfig, sanitizeConfig } from '../core/config.ts';
 import { ConfigError } from '../core/errors.ts';
 import { getErrorCode, getErrorMessage } from '../utils/errors.ts';
 
@@ -30,7 +30,7 @@ async function readJsonFile(filePath: string, label: string): Promise<unknown> {
 
 export async function loadDefaultConfig(): Promise<AppConfig> {
   const raw = await readJsonFile(DEFAULT_CONFIG_PATH, 'default configuration');
-  return validateConfig(raw);
+  return sanitizeConfig(raw);
 }
 
 /**
@@ -44,5 +44,5 @@ export async function loadConfig(overridesPath?: string): Promise<AppConfig> {
     throw new ConfigError('Configuration path must be a non-empty string', { received: overridesPath });
   }
   const overrides = await readJsonFile(overridesPath, 'configuration');
-  return mergeConfig(base, overrides);
+  return sanitizeConfig(mergeConfig(base, overrides));
 }

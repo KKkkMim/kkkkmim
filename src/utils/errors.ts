@@ -1,12 +1,5 @@
-export function getErrorCode(error: unknown): string | undefined {
-  if (typeof error === 'object' && error !== null && 'code' in error) {
-    const code = (error as { code?: unknown }).code;
-    return typeof code === 'string' ? code : undefined;
-  }
-  return undefined;
-}
-
-export function getErrorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return String(error);
-}
+/**
+ * Back-compat re-exports of the error helpers. The canonical implementations
+ * now live in `src/core/errors.ts` alongside the error class hierarchy.
+ */
+export { getErrorCode, getErrorMessage } from '../core/errors.ts';
