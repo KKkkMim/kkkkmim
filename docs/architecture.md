@@ -15,19 +15,20 @@ src/cli  ──▶ src/io ──▶ src/core ──▶ src/utils
    └───────────────────────┘
 ```
 
-- `src/utils/` holds small, side-effect-free primitives (`validate.ts`, `ids.ts`, `dates.ts`, `paths.ts`, `errors.ts`). Utils may reference `core/errors.ts` for typed exceptions; they do not depend on CLI or IO.
+- `src/utils/` holds small, side-effect-free primitives (`validate.ts`, `ids.ts`, `dates.ts`, `paths.ts`, `errors.ts`). Utils may reference `core/errors.ts` for typed exceptions; they do not depend on CLI or IO. `utils/errors.ts` only re-exports `getErrorCode` / `getErrorMessage` from `core/errors.ts` for backwards compatibility.
 - `src/core/` holds the domain model and use cases:
   - `constants.ts`: shared constants — schema/format versions (`CONFIG_VERSION`, `STORE_FORMAT_VERSION`), default id settings (`DEFAULT_ID_PREFIX`, `DEFAULT_ID_LENGTH`), retry/search/preview limits and `CONFIG_BOUNDS`.
   - `models/`: pure type definitions and projections — `note.ts` (`Note`, `NoteLimits`, `NoteSummary`, `DEFAULT_NOTE_LIMITS`), `config.ts` (`AppConfig`, section configs, `NotesSettings`, `toNotesSettings`) and an `index.ts` barrel.
-  - `errors.ts`: `AppError` base class and concrete subclasses with codes `VALIDATION_ERROR`, `NOT_FOUND`, `STORAGE_ERROR`, `CONFIG_ERROR`, `USAGE_ERROR`.
-  - `config.ts`: `validateConfig`, `mergeConfig`. Pure functions; no file access. Uses path/id predicates from `src/utils/paths.ts` and `src/utils/ids.ts`.
-  - `note.ts`: field normalization (`normalizeTag`, `normalizeNoteInput`, `buildNote`, `createNote`), storage validation (`validateNote`), summaries (`createNoteSummary`) and query matching (`matchesQuery`). Uses `requireId` and `requireIsoTimestamp` from utils and re-exports model types.
-  - `note-query.ts`: pure query helpers — `resolveNote`, `sortByRecency`, `filterNotesByTag`, `searchNotes`, `summarizeNotes`.
-  - `note-collection.ts`: pure immutable collection helpers — `collectNoteIds`, `appendNote`, `removeNoteById`.
+  - `errors.ts`: centralized error hierarchy — `ERROR_CODES`, `AppError` base class and concrete subclasses (`ValidationError`, `NotFoundError`, `StorageError`, `ConfigError`, `UsageError`). Instances keep frozen `details` plus an optional `cause`, expose `toJSON()`/`toString()`, and the module provides `isAppError`, `isAppErrorCode`, `getErrorMessage`, `getErrorCode`, `toAppError`, `serializeError`.
+  - `validators.ts`: reusable boundary guards layered over `utils/validate.ts` and `utils/ids.ts` — `requireObject`, `requirePresent`, `requireBoundedString`, `requireNonEmptyString`, `requireText`, `requireChoice`, `requireIntegerInRange`, `requireLimit`, `requireFunction`, `requireArray`, `requireIdentifier`, `requirePrefix`, `findUnknownKeys`, `rejectUnknownKeys` (including prototype-polluting keys) and `hasDefinedKey`.
+  - `config.ts`: `validateConfig`, `mergeConfig`, `freezeConfig` and `sanitizeConfig`. Pure functions; no file access. Missing keys, unknown keys (including dangerous prototype keys), unsafe integers, out-of-range values and cross-field limits (`defaultListLimit <= maxListLimit`) are rejected with `ConfigError` naming the failing path. `sanitizeConfig` validates and deep-freezes the result for use at IO boundaries. Uses path/id predicates from `src/utils/paths.ts` and `src/utils/ids.ts`.
+  - `note.ts`: field normalization (`validateNoteLimits`, `normalizeTag`, `normalizeNoteInput`, `buildNote`, `createNote`), storage validation (`validateNote`), summaries (`createNoteSummary`) and query matching (`matchesQuery`). Input and stored-note records reject unknown keys; invalid limits and preview lengths fail fast. Uses `requireId` and `requireIsoTimestamp` from utils and re-exports model types.
+  - `note-query.ts`: pure query helpers — `resolveNote`, `sortByRecency`, `filterNotesByTag`, `searchNotes`, `summarizeNotes`. Every helper validates the note list (and non-empty tag/search criteria) via `requireNoteList`.
+  - `note-collection.ts`: pure immutable collection helpers — `collectNoteIds`, `appendNote`, `removeNoteById`. Exports `requireNoteRecord`/`requireNoteList` guards, rejects invalid ids and duplicate-id appends.
   - `store.ts`: `NoteStore` port (`readAll`, `writeAll`, `describe`).
-  - `notes-service.ts`: `NotesService` use cases (`add`, `list`, `get`, `search`, `remove`). Coordinates the store with the modules above; exposes `settings` (projected via `toNotesSettings`) and re-exports `resolveNote` for compatibility.
+  - `notes-service.ts`: `NotesService` use cases (`add`, `list`, `get`, `search`, `remove`). Coordinates the store with the modules above; constructor validates the store, injected `now`/`generateId` functions and config limits; `add`/`get`/`remove` validate input ids and note fields before touching storage. Exposes `settings` (projected via `toNotesSettings`) and re-exports `resolveNote` for compatibility.
 - `src/io/` holds adapters:
-  - `config.ts`: reads `config/default.json` relative to the module URL and merges an optional user file.
+  - `config.ts`: reads `config/default.json` relative to the module URL and merges an optional user file. Loaded configs are passed through `sanitizeConfig`, so the IO boundary always returns an immutable, fully validated snapshot.
   - `file-store.ts`: `FileNoteStore`, an atomic JSON-file implementation of `NoteStore` with format versioning and corruption checks. `decodeStoreDocument` and `encodeStoreDocument` convert between the file format and domain notes.
 - `src/cli/` is the presentation and composition layer:
   - `args.ts`: pure argument parser returning a `ParsedInvocation`, throwing `UsageError` for malformed input, plus `hasPayloadOptions` shared by dispatch and handlers.
@@ -52,8 +53,9 @@ src/cli  ──▶ src/io ──▶ src/core ──▶ src/utils
 | Boundary | Validation | Failure |
 | --- | --- | --- |
 | CLI arguments | `parseArgs`, command handlers (`assertPositionalCount`, `rejectUnsupportedOptions`, `parseLimitOption`) | `UsageError` |
-| User configuration | `validateConfig` / `mergeConfig` (types, ranges, cross-field limits, safe paths, unknown keys) | `ConfigError` |
-| Note input | `normalizeNoteInput` (title/body lengths, tag normalization and limits, line ending normalization) | `ValidationError` |
+| User configuration | `validateConfig` / `mergeConfig` (missing values, types, ranges, cross-field limits, safe paths, unknown and prototype-polluting keys); `sanitizeConfig` deep-freezes the result | `ConfigError` |
+| Note input | `normalizeNoteInput` (unknown keys, title/body lengths, tag normalization and limits, line ending normalization), `validateNoteLimits`, `createNote` options | `ValidationError` |
+| Stored note record | `validateNote` (exact key set, id format, title/body lengths, tag limits, ISO timestamps, `updatedAt >= createdAt`) | `ValidationError` |
 | Note lookup | `resolveNote` (exact id, unique prefix, empty/overlong input) | `NotFoundError` / `ValidationError` |
 | Storage read | `decodeStoreDocument` (JSON object, format version, per-note validation, duplicate ids) | `StorageError` |
 | Storage write | `encodeStoreDocument` re-validates notes; `FileNoteStore.writeAll` writes to a temp file and renames atomically | `StorageError` |

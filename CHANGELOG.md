@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- 2026-12-17: Centralized error helpers in `src/core/errors.ts`: `ERROR_CODES` / `ALL_ERROR_CODES`, `UNKNOWN_ERROR_CODE`, `isAppError`, `isAppErrorCode`, `getErrorMessage`, `getErrorCode`, `toAppError`, `serializeError`; `AppError` now freezes copied `details`, supports an optional `cause`, and exposes `toJSON()` / a code-aware `toString()`. `src/utils/errors.ts` re-exports the helpers for backwards compatibility.
+- 2026-12-17: Reusable boundary validators in `src/core/validators.ts`: `requireObject`, `requirePresent` (missing `null`/`undefined` values), `requireBoundedString`, `requireNonEmptyString`, `requireText`, `requireChoice`, `requireIntegerInRange`, `requireLimit`, `requireFunction`, `requireArray`, `requireIdentifier`, `requirePrefix`, `findUnknownKeys`, `rejectUnknownKeys` (unknown and prototype-polluting keys), `hasDefinedKey`.
+- 2026-12-17: Config sanitization helpers `freezeConfig` and `sanitizeConfig` in `src/core/config.ts`; `loadConfig` / `loadDefaultConfig` now return deep-frozen, fully validated snapshots. Missing config values report `is required (missing value)`, unsafe integers are rejected, and prototype-polluting keys are reported as unknown keys.
+- 2026-12-17: Boundary guards across core modules: `validateNoteLimits` and unknown-key rejection for note input/stored records, validated preview lengths, `requireNoteRecord` / `requireNoteList` guards plus duplicate-id checks in collection helpers, query criteria validation, and `NotesService` construction/operation guards (callable `now`/`generateId`, config limit checks, fail-fast id/input validation before storage access).
+- 2026-12-17: New test suites `tests/errors.test.ts`, `tests/validators.test.ts` and `tests/boundaries.test.ts` (error hierarchy, validator helpers, config sanitization and fail-fast core guards).
 - Shared core constants module `src/core/constants.ts` (`CONFIG_VERSION`, `STORE_FORMAT_VERSION`, default id prefix/length, id retry limit, search/preview limits and `CONFIG_BOUNDS`).
 - Pure model modules under `src/core/models/` (`note.ts`, `config.ts`, barrel `index.ts`) with `NotesSettings` and `toNotesSettings` projection.
 - Decoupled query and collection modules `src/core/note-query.ts` (`resolveNote`, `sortByRecency`, `filterNotesByTag`, `searchNotes`, `summarizeNotes`) and `src/core/note-collection.ts` (`collectNoteIds`, `appendNote`, `removeNoteById`).
@@ -27,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- 2026-12-17: `requireInteger` / `requireStringArray` in `src/utils/validate.ts` now reject unsafe integers, validate rule bounds and support item-count limits; `toInteger` delegates to the same safe-integer check.
+- 2026-12-17: Core modules (`note.ts`, `note-collection.ts`, `note-query.ts`, `notes-service.ts`, `config.ts`) now route validation through `src/core/validators.ts` so invalid inputs fail fast with actionable `ValidationError` / `ConfigError` messages; `NotesService.add` no longer writes when input validation fails.
+- 2026-12-17: Updated `README.md` and `docs/architecture.md` with the error hierarchy, validator module, config sanitization and expanded validation boundary table.
 - Refactored core logic into cohesive modules: `NotesService` now orchestrates the store using pure helpers from `note-query.ts` and `note-collection.ts`, and consumes projected `NotesSettings` instead of reaching into the full config.
 - Removed duplicated helpers: note id validation, ISO timestamp checks, id-prefix validation, path predicates and document encoding now live in one shared place; `core/note.ts`, `core/config.ts` and `core/notes-service.ts` re-export moved types and `resolveNote` for backwards-compatible imports.
 - Moved shared constants and model definitions out of `core/config.ts`, `core/note.ts`, `core/notes-service.ts` and `io/file-store.ts` into `core/constants.ts` and `core/models/`.
