@@ -116,30 +116,31 @@ export class NotesService {
   async get(idOrPrefix: string): Promise<Note> {
     const query = requireString(idOrPrefix, 'note id', { min: 1, max: MAX_LOOKUP_ID_LENGTH });
     const notes = await this.store.readAll();
-    return resolveNote(notes, idOrPrefix);
+    return resolveNote(notes, query);
   }
 
   async search(query: string, options: SearchOptions = {}): Promise<NoteSummary[]> {
-    if (options === null || typeof options !== 'object') {
-      throw new ValidationError('search options must be an object');
-    }
+    const opts = requireObject(options, 'search options') as unknown as SearchOptions;
     const normalizedQuery = requireString(query, 'search query', { min: 1, max: MAX_SEARCH_QUERY_LENGTH });
-    const limit = this.resolveLimit(options.limit);
+    const limit = this.resolveLimit(opts.limit);
     const notes = await this.store.readAll();
     return summarizeNotes(sortByRecency(searchNotes(notes, normalizedQuery)).slice(0, limit));
   }
 
   async remove(idOrPrefix: string): Promise<Note> {
+    const query = requireString(idOrPrefix, 'note id', { min: 1, max: MAX_LOOKUP_ID_LENGTH });
     const notes = await this.store.readAll();
-    const target = resolveNote(notes, idOrPrefix);
+    const target = resolveNote(notes, query);
     await this.store.writeAll(removeNoteById(notes, target.id));
     return target;
   }
 
   private resolveLimit(limit: number | undefined): number {
     const settings = this.settings;
-    if (limit === undefined) return settings.defaultListLimit;
-    return requireInteger(limit, 'limit', { min: 1, max: settings.maxListLimit });
+    return requireLimit(limit, 'limit', {
+      defaultValue: settings.defaultListLimit,
+      max: settings.maxListLimit,
+    });
   }
 
   private buildNewNote(input: CreateNoteInput, existing: readonly Note[]): Note {
@@ -150,8 +151,11 @@ export class NotesService {
     const now = this.now();
     for (let attempt = 0; attempt < MAX_ID_ATTEMPTS; attempt += 1) {
       const candidateId = this.generateId({ prefix: idPrefix, length: idLength });
-      if (typeof candidateId !== 'string' || candidateId.length === 0) {
-        throw new StorageError('ID generator returned an invalid id', { attempt });
+      if (typeof candidateId !== 'string' || candidateId.length === 0 || !isValidId(candidateId)) {
+        throw new StorageError('ID generator returned an invalid id', {
+          attempt,
+          received: typeof candidateId === 'string' ? candidateId : typeof candidateId,
+        });
       }
       if (existingIds.has(candidateId)) continue;
       return buildNote(fields, candidateId, now);
