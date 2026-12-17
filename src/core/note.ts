@@ -79,9 +79,9 @@ export function normalizeTags(tags: unknown, limits: NoteLimits): string[] {
       normalized.push(tag);
     }
   }
-  if (normalized.length > limits.maxTags) {
-    throw new ValidationError(`notes can have at most ${limits.maxTags} tag(s)`, {
-      maxTags: limits.maxTags,
+  if (normalized.length > validatedLimits.maxTags) {
+    throw new ValidationError(`notes can have at most ${validatedLimits.maxTags} tag(s)`, {
+      maxTags: validatedLimits.maxTags,
       received: normalized.length,
     });
   }
@@ -105,16 +105,22 @@ function normalizeBody(value: unknown, limits: NoteLimits, label: string): strin
 
 /**
  * Validate and normalize user-supplied note fields without assigning identity
- * or timestamps. Throws ValidationError on any invalid field.
+ * or timestamps. Throws ValidationError on any invalid field, including
+ * unknown keys that likely indicate a typo.
  */
 export function normalizeNoteInput(
   input: CreateNoteInput,
   limits: NoteLimits = DEFAULT_NOTE_LIMITS,
 ): NormalizedNoteInput {
-  const source = assertPlainObject(input, 'note input');
-  const title = requireString(source.title, 'title', { min: 1, max: limits.maxTitleLength });
-  const body = normalizeBody(source.body === undefined ? '' : source.body, limits, 'body');
-  const tags = normalizeTags(source.tags, limits);
+  const source = requireObject(input, 'note input');
+  rejectUnknownKeys(source, NOTE_INPUT_KEYS, 'note input');
+  const validatedLimits = validateNoteLimits(limits);
+  const title = requireString(source.title, 'title', {
+    min: 1,
+    max: validatedLimits.maxTitleLength,
+  });
+  const body = normalizeBody(source.body === undefined ? '' : source.body, validatedLimits, 'body');
+  const tags = normalizeTags(source.tags, validatedLimits);
   return { title, body, tags };
 }
 
@@ -122,13 +128,22 @@ export function normalizeNoteInput(
  * Assemble an immutable note from normalized fields, a validated id and a timestamp.
  */
 export function buildNote(fields: NormalizedNoteInput, id: string, now: Date): Note {
+  const source = requireObject(fields, 'note fields');
   const normalizedId = requireId(id, 'note id');
+  const title = requireNonEmptyString(source.title, 'note title', CONFIG_BOUNDS.maxTitleLength);
+  const body = requireText(source.body === undefined ? '' : source.body, 'note body', {
+    min: 0,
+    max: CONFIG_BOUNDS.maxBodyLength.max,
+    trim: false,
+  });
+  const rawTags = source.tags === undefined ? [] : source.tags;
+  const tags = requireStringArray(rawTags, 'note tags', { min: 1, trim: false });
   const timestamp = toIsoTimestamp(now);
   return Object.freeze({
     id: normalizedId,
-    title: fields.title,
-    body: fields.body,
-    tags: Object.freeze([...fields.tags]),
+    title,
+    body,
+    tags: Object.freeze(tags),
     createdAt: timestamp,
     updatedAt: timestamp,
   });
@@ -138,11 +153,12 @@ export function buildNote(fields: NormalizedNoteInput, id: string, now: Date): N
  * Build a validated, immutable note from untrusted input.
  */
 export function createNote(input: CreateNoteInput, options: CreateNoteOptions = {}): Note {
-  const limits = options.limits ?? DEFAULT_NOTE_LIMITS;
+  const opts = requireObject(options, 'note options') as CreateNoteOptions;
+  const limits = validateNoteLimits(opts.limits ?? DEFAULT_NOTE_LIMITS);
   const fields = normalizeNoteInput(input, limits);
   const id =
-    options.id === undefined ? createId({ prefix: DEFAULT_ID_PREFIX, length: DEFAULT_ID_LENGTH }) : options.id;
-  return buildNote(fields, id, options.now ?? new Date());
+    opts.id === undefined ? createId({ prefix: DEFAULT_ID_PREFIX, length: DEFAULT_ID_LENGTH }) : opts.id;
+  return buildNote(fields, id, opts.now ?? new Date());
 }
 
 /**
@@ -150,10 +166,15 @@ export function createNote(input: CreateNoteInput, options: CreateNoteOptions = 
  * silently coercing them.
  */
 export function validateNote(value: unknown, limits: NoteLimits = DEFAULT_NOTE_LIMITS): Note {
-  const source = assertPlainObject(value, 'stored note');
-  const id = requireId(source.id, 'note.id');
-  const title = requireString(source.title, 'note.title', { min: 1, max: limits.maxTitleLength });
-  const body = normalizeBody(source.body, limits, 'note.body');
+  const source = requireObject(value, 'stored note');
+  const validatedLimits = validateNoteLimits(limits);
+  rejectUnknownKeys(source, STORED_NOTE_KEYS, 'stored note');
+  const id = requireIdentifier(source.id, 'note.id');
+  const title = requireString(source.title, 'note.title', {
+    min: 1,
+    max: validatedLimits.maxTitleLength,
+  });
+  const body = normalizeBody(source.body, validatedLimits, 'note.body');
   if (source.tags === undefined) {
     throw new ValidationError('note.tags must be an array', { received: 'undefined' });
   }
