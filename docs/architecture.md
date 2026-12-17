@@ -28,22 +28,23 @@ src/cli  ──▶ src/io ──▶ src/core ──▶ src/utils
   - `notes-service.ts`: `NotesService` use cases (`add`, `list`, `get`, `search`, `remove`). Coordinates the store with the modules above; exposes `settings` (projected via `toNotesSettings`) and re-exports `resolveNote` for compatibility.
 - `src/io/` holds adapters:
   - `config.ts`: reads `config/default.json` relative to the module URL and merges an optional user file.
-  - `file-store.ts`: `FileNoteStore`, an atomic JSON-file implementation of `NoteStore` with format versioning and corruption checks.
+  - `file-store.ts`: `FileNoteStore`, an atomic JSON-file implementation of `NoteStore` with format versioning and corruption checks. `decodeStoreDocument` and `encodeStoreDocument` convert between the file format and domain notes.
 - `src/cli/` is the presentation and composition layer:
-  - `args.ts`: pure argument parser returning a `ParsedInvocation`, throwing `UsageError` for malformed input.
-  - `help.ts`, `render.ts`, `io.ts`, `version.ts`: presentation helpers.
+  - `args.ts`: pure argument parser returning a `ParsedInvocation`, throwing `UsageError` for malformed input, plus `hasPayloadOptions` shared by dispatch and handlers.
+  - `help.ts`, `render.ts`, `io.ts`, `version.ts`, `constants.ts`: presentation helpers and process exit codes.
   - `commands.ts`: validates command-specific option combinations and calls `NotesService`.
-  - `main.ts`: composition root. Loads config, resolves the data directory, wires `FileNoteStore` + `NotesService`, dispatches, and converts errors to exit codes. Dependencies `io` and environment (`homeDir`, `cwd`) are injectable for tests.
+  - `context.ts`: composition root for action commands — loads config, resolves the data directory, wires `FileNoteStore` + `NotesService` into a `CommandEnvironment`.
+  - `main.ts`: parses arguments, short-circuits `help`/`version`, delegates to `createCommandEnvironment` + `executeCommand`, and converts errors to exit codes. Dependencies `io` and environment (`homeDir`, `cwd`) are injectable for tests.
   - `index.ts`: executable stub that sets `process.exitCode`.
 
 ## Request lifecycle
 
 1. `parseArgs(argv)` converts raw tokens into a `ParsedInvocation` (command, positionals, options, flags). Unknown commands/options, missing option values and flags that receive inline values fail immediately with `USAGE_ERROR`.
 2. `version` and `help` short-circuit before any configuration or storage access.
-3. For action commands, `loadConfig(configPath?)` validates `config/default.json` and merges the optional user config. Unknown keys or invalid values raise `CONFIG_ERROR`.
+3. For action commands, `createCommandEnvironment` (`cli/context.ts`) calls `loadConfig(configPath?)`, which validates `config/default.json` and merges the optional user config. Unknown keys or invalid values raise `CONFIG_ERROR`.
 4. The data directory is resolved: `--data-dir` (relative to `cwd`) or `<homeDir>/<config.storage.directory>`.
-5. `FileNoteStore` is constructed with the resolved file path and note limits; `NotesService` is constructed with the store and config.
-6. `executeCommand` validates command-specific arguments/options (for example, rejecting `--title` on `list`) and invokes the service. Output is rendered as text or JSON.
+5. `FileNoteStore` is constructed with the resolved file path and note limits; `NotesService` is constructed with the store and config. It derives its `NotesSettings` via `toNotesSettings`.
+6. `executeCommand` validates command-specific arguments/options (for example, rejecting `--title` on `list`) and invokes the service, which delegates validation to `note.ts`, collection updates to `note-collection.ts` and sorting/filtering/search to `note-query.ts`. Output is rendered as text or JSON.
 7. Errors are reported by `main` as `<CODE>: <message>` on stderr with exit code `2` for usage errors and `1` for all other `AppError`s or unexpected failures.
 
 ## Validation and error boundaries
@@ -55,7 +56,7 @@ src/cli  ──▶ src/io ──▶ src/core ──▶ src/utils
 | Note input | `normalizeNoteInput` (title/body lengths, tag normalization and limits, line ending normalization) | `ValidationError` |
 | Note lookup | `resolveNote` (exact id, unique prefix, empty/overlong input) | `NotFoundError` / `ValidationError` |
 | Storage read | `decodeStoreDocument` (JSON object, format version, per-note validation, duplicate ids) | `StorageError` |
-| Storage write | `FileNoteStore.writeAll` re-validates notes, writes to a temp file and renames atomically | `StorageError` |
+| Storage write | `encodeStoreDocument` re-validates notes; `FileNoteStore.writeAll` writes to a temp file and renames atomically | `StorageError` |
 
 Notes are immutable (`Object.freeze`) and timestamps are ISO-8601 UTC strings. Stored data is never coerced silently: invalid records cause the read to fail instead of being dropped.
 
@@ -72,8 +73,11 @@ Notes are immutable (`Object.freeze`) and timestamps are ISO-8601 UTC strings. S
 Tests use the built-in `node:test` runner with `node:assert/strict`:
 
 - `tests/utils.test.ts`: validation guards, id generation, date handling.
+- `tests/guards.test.ts`: `requireId`, `isValidIdPrefix`, `requireIsoTimestamp`, plain-file-name and safe-relative-path predicates.
 - `tests/config.test.ts`: default config validity, config rejection cases, merging, loading files and IO errors.
 - `tests/note.test.ts`: note normalization, validation, summaries, search matching.
+- `tests/note-query.test.ts`: `resolveNote`, recency sorting, tag filtering, search filtering, summary mapping and immutable collection helpers.
+- `tests/models.test.ts`: model defaults and constants agree with `config/default.json`, `toNotesSettings`, service settings, store document encode/decode and format-version round-trip.
 - `tests/file-store.test.ts`: round-trips, overwrite semantics, corruption and invalid-note handling in temporary directories.
 - `tests/notes-service.test.ts`: use cases over an in-memory `NoteStore`, sorting/limits, id resolution, collision retries.
 - `tests/args.test.ts`: pure parser behaviour.
