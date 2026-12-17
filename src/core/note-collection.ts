@@ -24,13 +24,21 @@ export function requireNoteList(value: unknown, label = 'notes'): readonly Note[
 }
 
 export function collectNoteIds(notes: readonly Note[]): Set<string> {
-  return new Set(notes.map((note) => note.id));
+  const list = requireNoteList(notes);
+  return new Set(list.map((note) => note.id));
 }
 
 export function appendNote(notes: readonly Note[], note: Note): Note[] {
-  return [...notes, note];
+  const list = requireNoteList(notes);
+  const candidate = requireNoteRecord(note, 'note');
+  if (list.some((existing) => existing.id === candidate.id)) {
+    throw new ValidationError(`A note with id "${candidate.id}" already exists`, { id: candidate.id });
+  }
+  return [...list, candidate];
 }
 
 export function removeNoteById(notes: readonly Note[], id: string): Note[] {
-  return notes.filter((note) => note.id !== id);
+  const list = requireNoteList(notes);
+  const targetId = requireIdentifier(id, 'note id');
+  return list.filter((note) => note.id !== targetId);
 }
