@@ -34,11 +34,18 @@ export function assertPlainObject(value: unknown, label: string): Record<string,
   return value;
 }
 
+function assertRange(label: string, min: number, max: number): void {
+  if (!Number.isInteger(min) || min < 0 || !Number.isInteger(max) || max < min) {
+    throw new ValidationError(`invalid bounds for ${label}`, { label, min, max });
+  }
+}
+
 export function requireString(value: unknown, label: string, rules: StringRules = {}): string {
   if (typeof value !== 'string') {
     throw new ValidationError(`${label} must be a string`, { label, received: describeType(value) });
   }
   const { min = 1, max = Number.MAX_SAFE_INTEGER, trim = true } = rules;
+  assertRange(label, min, max);
   const normalized = trim ? value.trim() : value;
   if (normalized.length < min) {
     const message =
@@ -61,6 +68,9 @@ export function requireInteger(value: unknown, label: string, rules: IntegerRule
       label,
       received: typeof value === 'number' ? value : describeType(value),
     });
+  }
+  if (!Number.isSafeInteger(value)) {
+    throw new ValidationError(`${label} must be a safe integer`, { label, received: value });
   }
   const { min = Number.MIN_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER } = rules;
   if (value < min || value > max) {
@@ -97,9 +107,29 @@ export function requireBoolean(value: unknown, label: string): boolean {
   return value;
 }
 
-export function requireStringArray(value: unknown, label: string, rules: StringRules = {}): string[] {
+export function requireStringArray(
+  value: unknown,
+  label: string,
+  rules: StringArrayRules = {},
+): string[] {
   if (!Array.isArray(value)) {
     throw new ValidationError(`${label} must be an array`, { label, received: describeType(value) });
   }
-  return value.map((item, index) => requireString(item, `${label}[${index}]`, rules));
+  const { minItems = 0, maxItems = Number.MAX_SAFE_INTEGER, ...stringRules } = rules;
+  assertRange(`${label} items`, minItems, maxItems);
+  if (value.length < minItems) {
+    throw new ValidationError(`${label} must contain at least ${minItems} item(s)`, {
+      label,
+      minItems,
+      actual: value.length,
+    });
+  }
+  if (value.length > maxItems) {
+    throw new ValidationError(`${label} must contain at most ${maxItems} item(s)`, {
+      label,
+      maxItems,
+      actual: value.length,
+    });
+  }
+  return value.map((item, index) => requireString(item, `${label}[${index}]`, stringRules));
 }
