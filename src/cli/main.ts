@@ -1,45 +1,16 @@
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
 import { AppError, UsageError } from '../core/errors.ts';
-import type { AppConfig } from '../core/config.ts';
-import { NotesService } from '../core/notes-service.ts';
-import { loadConfig } from '../io/config.ts';
-import { FileNoteStore } from '../io/file-store.ts';
 import type { CommandName, ParsedInvocation } from './args.ts';
-import { parseArgs, resolveCommandName } from './args.ts';
+import { hasPayloadOptions, parseArgs, resolveCommandName } from './args.ts';
 import { executeCommand } from './commands.ts';
+import { createCommandEnvironment } from './context.ts';
+import type { CliEnvironment } from './context.ts';
+import { EXIT_FAILURE, EXIT_SUCCESS, EXIT_USAGE } from './constants.ts';
 import { formatHelp } from './help.ts';
 import { createProcessIo } from './io.ts';
 import type { CliIo } from './io.ts';
 import { APP_NAME, APP_VERSION } from './version.ts';
 
-export interface MainEnvironment {
-  homeDir?: string;
-  cwd?: string;
-}
-
-function hasPayloadOptions(invocation: ParsedInvocation): boolean {
-  const { options } = invocation;
-  return (
-    options.title !== undefined ||
-    options.body !== undefined ||
-    options.tags.length > 0 ||
-    options.limit !== undefined
-  );
-}
-
-function resolveDataDir(
-  invocation: ParsedInvocation,
-  config: AppConfig,
-  env: MainEnvironment,
-): string {
-  const raw = invocation.options.dataDir;
-  if (raw !== undefined) {
-    if (raw.trim() === '') throw new UsageError('--data-dir requires a non-empty path');
-    return resolve(env.cwd ?? process.cwd(), raw);
-  }
-  return resolve(env.homeDir ?? homedir(), config.storage.directory);
-}
+export type MainEnvironment = CliEnvironment;
 
 function reportError(error: unknown, io: CliIo): number {
   if (error instanceof AppError) {
@@ -47,17 +18,17 @@ function reportError(error: unknown, io: CliIo): number {
     if (error.code === 'USAGE_ERROR') {
       io.stderr(`${APP_NAME}: run "${APP_NAME} help" for usage.`);
     }
-    return error.code === 'USAGE_ERROR' ? 2 : 1;
+    return error.code === 'USAGE_ERROR' ? EXIT_USAGE : EXIT_FAILURE;
   }
   const message = error instanceof Error ? error.message : String(error);
   io.stderr(`UNEXPECTED_ERROR: ${message}`);
-  return 1;
+  return EXIT_FAILURE;
 }
 
 async function dispatch(
   invocation: ParsedInvocation,
   io: CliIo,
-  env: MainEnvironment,
+  env: CliEnvironment,
 ): Promise<number> {
   if (invocation.command === 'version') {
     if (invocation.positional.length > 0 || hasPayloadOptions(invocation)) {
