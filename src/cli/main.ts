@@ -35,7 +35,7 @@ async function dispatch(
       throw new UsageError('version does not accept positional arguments or note options');
     }
     io.stdout(`${APP_NAME} ${APP_VERSION}`);
-    return 0;
+    return EXIT_SUCCESS;
   }
 
   if (invocation.command === 'help') {
@@ -52,26 +52,22 @@ async function dispatch(
       throw new UsageError('help does not accept note options');
     }
     io.stdout(formatHelp(topic));
-    return 0;
+    return EXIT_SUCCESS;
   }
 
   if (invocation.help) {
     io.stdout(formatHelp(invocation.command));
-    return 0;
+    return EXIT_SUCCESS;
   }
 
-  const config = await loadConfig(invocation.options.configFile);
-  const dataDir = resolveDataDir(invocation, config, env);
-  const storeFile = join(dataDir, config.storage.fileName);
-  const store = new FileNoteStore(storeFile, config.notes);
-  const service = new NotesService({ store, config });
-  await executeCommand(invocation, { service, config, storeLocation: storeFile }, io);
-  return 0;
+  const commandEnv = await createCommandEnvironment(invocation, env);
+  await executeCommand(invocation, commandEnv, io);
+  return EXIT_SUCCESS;
 }
 
 /**
- * Thin CLI entry: parse arguments, bootstrap configuration and services, then
- * delegate to command handlers. Always resolves to a process exit code.
+ * Thin CLI entry: parse arguments, dispatch help/version or bootstrap the
+ * command environment, then map errors to process exit codes.
  */
 export async function main(
   argv: readonly string[],
