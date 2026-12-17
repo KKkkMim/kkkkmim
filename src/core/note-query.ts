@@ -49,9 +49,12 @@ export function filterNotesByTag(notes: readonly Note[], tag: string): Note[] {
 }
 
 export function searchNotes(notes: readonly Note[], query: string): Note[] {
-  return notes.filter((note) => matchesQuery(note, query));
+  const list = requireNoteList(notes);
+  const normalized = requireString(query, 'search query', { min: 1 });
+  return list.filter((note) => matchesQuery(note, normalized));
 }
 
 export function summarizeNotes(notes: readonly Note[]): NoteSummary[] {
-  return notes.map((note) => createNoteSummary(note));
+  const list = requireNoteList(notes);
+  return list.map((note) => createNoteSummary(note));
 }

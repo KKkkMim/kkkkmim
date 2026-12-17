@@ -1,5 +1,5 @@
 import { ValidationError } from './errors.ts';
-import { DEFAULT_ID_LENGTH, DEFAULT_ID_PREFIX, DEFAULT_PREVIEW_LENGTH } from './constants.ts';
+import { CONFIG_BOUNDS, DEFAULT_ID_LENGTH, DEFAULT_ID_PREFIX, DEFAULT_PREVIEW_LENGTH } from './constants.ts';
 import type {
   CreateNoteInput,
   CreateNoteOptions,
@@ -9,9 +9,18 @@ import type {
   NoteSummary,
 } from './models/note.ts';
 import { DEFAULT_NOTE_LIMITS } from './models/note.ts';
+import {
+  requireIdentifier,
+  requireIntegerInRange,
+  requireNonEmptyString,
+  requireObject,
+  requireStringArray,
+  requireText,
+  rejectUnknownKeys,
+} from './validators.ts';
 import { createId, requireId } from '../utils/ids.ts';
 import { requireIsoTimestamp, toIsoTimestamp } from '../utils/dates.ts';
-import { assertPlainObject, describeType, requireString } from '../utils/validate.ts';
+import { describeType, requireString } from '../utils/validate.ts';
 
 export type {
   CreateNoteInput,
@@ -24,8 +33,31 @@ export type {
 export { DEFAULT_NOTE_LIMITS } from './models/note.ts';
 export { DEFAULT_PREVIEW_LENGTH };
 
+const NOTE_INPUT_KEYS = ['title', 'body', 'tags'] as const;
+const STORED_NOTE_KEYS = ['id', 'title', 'body', 'tags', 'createdAt', 'updatedAt'] as const;
+
+/**
+ * Validate note limits so misconfigured callers fail fast instead of producing
+ * notes that later violate storage validation.
+ */
+export function validateNoteLimits(
+  limits: unknown,
+  label = 'note limits',
+): NoteLimits {
+  const source = requireObject(limits, label);
+  requireIntegerInRange(source.maxTitleLength, `${label}.maxTitleLength`, CONFIG_BOUNDS.maxTitleLength);
+  requireIntegerInRange(source.maxBodyLength, `${label}.maxBodyLength`, CONFIG_BOUNDS.maxBodyLength);
+  requireIntegerInRange(source.maxTagLength, `${label}.maxTagLength`, CONFIG_BOUNDS.maxTagLength);
+  requireIntegerInRange(source.maxTags, `${label}.maxTags`, CONFIG_BOUNDS.maxTags);
+  return source as unknown as NoteLimits;
+}
+
 export function normalizeTag(value: unknown, limits: NoteLimits, label = 'tag'): string {
-  const tag = requireString(value, label, { min: 1, max: limits.maxTagLength }).toLowerCase();
+  const validatedLimits = validateNoteLimits(limits);
+  const tag = requireString(value, label, {
+    min: 1,
+    max: validatedLimits.maxTagLength,
+  }).toLowerCase();
   if (/\s/.test(tag)) {
     throw new ValidationError(`${label} must not contain whitespace`, { label, tag });
   }
@@ -33,6 +65,7 @@ export function normalizeTag(value: unknown, limits: NoteLimits, label = 'tag'):
 }
 
 export function normalizeTags(tags: unknown, limits: NoteLimits): string[] {
+  const validatedLimits = validateNoteLimits(limits);
   if (tags === undefined) return [];
   if (!Array.isArray(tags)) {
     throw new ValidationError('tags must be an array of strings', { received: describeType(tags) });
@@ -40,7 +73,7 @@ export function normalizeTags(tags: unknown, limits: NoteLimits): string[] {
   const normalized: string[] = [];
   const seen = new Set<string>();
   for (let index = 0; index < tags.length; index += 1) {
-    const tag = normalizeTag(tags[index], limits, `tags[${index}]`);
+    const tag = normalizeTag(tags[index], validatedLimits, `tags[${index}]`);
     if (!seen.has(tag)) {
       seen.add(tag);
       normalized.push(tag);
