@@ -1,14 +1,21 @@
 import { StorageError, ValidationError } from './errors.ts';
+import { CONFIG_BOUNDS, MAX_ID_ATTEMPTS, MAX_SEARCH_QUERY_LENGTH } from './constants.ts';
 import type { AppConfig, NotesSettings } from './models/config.ts';
 import { toNotesSettings } from './models/config.ts';
 import type { CreateNoteInput, Note, NoteLimits, NoteSummary } from './models/note.ts';
-import { buildNote, normalizeNoteInput, normalizeTag } from './note.ts';
+import { buildNote, normalizeNoteInput, normalizeTag, validateNoteLimits } from './note.ts';
 import { appendNote, collectNoteIds, removeNoteById } from './note-collection.ts';
 import { filterNotesByTag, resolveNote, searchNotes, sortByRecency, summarizeNotes } from './note-query.ts';
 import type { NoteStore } from './store.ts';
-import { MAX_ID_ATTEMPTS, MAX_SEARCH_QUERY_LENGTH } from './constants.ts';
-import { createId } from '../utils/ids.ts';
-import { requireInteger, requireString } from '../utils/validate.ts';
+import {
+  isPlainObject,
+  requireFunction,
+  requireIntegerInRange,
+  requireLimit,
+  requireObject,
+  requireString,
+} from './validators.ts';
+import { MAX_LOOKUP_ID_LENGTH, createId, isValidId } from '../utils/ids.ts';
 
 export { resolveNote } from './note-query.ts';
 

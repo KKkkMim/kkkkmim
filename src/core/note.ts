@@ -178,7 +178,7 @@ export function validateNote(value: unknown, limits: NoteLimits = DEFAULT_NOTE_L
   if (source.tags === undefined) {
     throw new ValidationError('note.tags must be an array', { received: 'undefined' });
   }
-  const tags = normalizeTags(source.tags, limits);
+  const tags = normalizeTags(source.tags, validatedLimits);
   const createdAt = requireIsoTimestamp(source.createdAt, 'note.createdAt');
   const updatedAt = requireIsoTimestamp(source.updatedAt, 'note.updatedAt');
   if (Date.parse(updatedAt) < Date.parse(createdAt)) {
@@ -198,24 +198,28 @@ export function validateNote(value: unknown, limits: NoteLimits = DEFAULT_NOTE_L
 }
 
 export function createNoteSummary(note: Note, previewLength: number = DEFAULT_PREVIEW_LENGTH): NoteSummary {
-  const collapsed = note.body.replace(/\s+/g, ' ').trim();
+  const source = requireObject(note, 'note') as unknown as Note;
+  const length = requireIntegerInRange(previewLength, 'preview length', { min: 1 });
+  const body = requireText(source.body, 'note.body', { min: 0, trim: false });
+  const collapsed = body.replace(/\s+/g, ' ').trim();
   const preview =
-    collapsed.length > previewLength
-      ? `${collapsed.slice(0, Math.max(0, previewLength - 1)).trimEnd()}…`
+    collapsed.length > length
+      ? `${collapsed.slice(0, Math.max(0, length - 1)).trimEnd()}…`
       : collapsed;
   return {
-    id: note.id,
-    title: note.title,
-    tags: [...note.tags],
-    createdAt: note.createdAt,
-    updatedAt: note.updatedAt,
+    id: source.id,
+    title: source.title,
+    tags: [...source.tags],
+    createdAt: source.createdAt,
+    updatedAt: source.updatedAt,
     preview,
   };
 }
 
 export function matchesQuery(note: Note, query: string): boolean {
+  const source = requireObject(note, 'note') as unknown as Note;
   const needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
   if (needle.length === 0) return false;
-  const haystack = `${note.title}\n${note.body}\n${note.tags.join(' ')}`.toLowerCase();
+  const haystack = `${source.title}\n${source.body}\n${source.tags.join(' ')}`.toLowerCase();
   return haystack.includes(needle);
 }
