@@ -1,6 +1,7 @@
 import { ConfigError } from './errors.ts';
 import type { AppConfig } from './models/config.ts';
 import { CONFIG_BOUNDS, CONFIG_VERSION } from './constants.ts';
+import { findUnknownKeys } from './validators.ts';
 import { isDateDisplayFormat } from '../utils/dates.ts';
 import { isValidIdPrefix } from '../utils/ids.ts';
 import { isPlainFileName, isSafeRelativePath } from '../utils/paths.ts';
@@ -30,17 +31,20 @@ const SECTION_KEYS: Record<'storage' | 'notes' | 'output', readonly string[]> = 
   output: ['dateFormat', 'prettyJson'],
 };
 
+const MISSING_MESSAGE = 'is required (missing value)';
+
 function fail(path: string, message: string, details: Record<string, unknown> = {}): never {
   throw new ConfigError(`Invalid configuration at ${path}: ${message}`, { path, ...details });
 }
 
 function asObject(value: unknown, path: string): Record<string, unknown> {
+  if (value === undefined) fail(path, MISSING_MESSAGE, { received: 'undefined' });
   if (!isPlainObject(value)) fail(path, `expected an object, received ${describeType(value)}`);
   return value;
 }
 
 function rejectUnknownKeys(value: Record<string, unknown>, allowed: readonly string[], path: string): void {
-  const unknown = Object.keys(value).filter((key) => !allowed.includes(key));
+  const unknown = findUnknownKeys(value, allowed);
   if (unknown.length > 0) fail(path, `unknown key(s): ${unknown.join(', ')}`, { unknown });
 }
 
@@ -64,6 +68,7 @@ function readString(
 ): string {
   const value = source[key];
   const fullPath = `${path}.${key}`;
+  if (value === undefined) fail(fullPath, MISSING_MESSAGE, { received: 'undefined' });
   if (typeof value !== 'string') fail(fullPath, `expected a string, received ${describeType(value)}`);
   const normalized = value.trim();
   const minLength = options.minLength ?? 1;
@@ -88,8 +93,12 @@ function readInteger(
 ): number {
   const value = source[key];
   const fullPath = `${path}.${key}`;
+  if (value === undefined) fail(fullPath, MISSING_MESSAGE, { received: 'undefined' });
   if (typeof value !== 'number' || !Number.isInteger(value)) {
     fail(fullPath, `expected an integer, received ${describeType(value)}`, { received: value });
+  }
+  if (!Number.isSafeInteger(value)) {
+    fail(fullPath, 'must be a safe integer', { received: value });
   }
   if (value < options.min || value > options.max) {
     fail(fullPath, `must be between ${options.min} and ${options.max}`, { received: value });
@@ -99,8 +108,10 @@ function readInteger(
 
 function readBoolean(source: Record<string, unknown>, key: string, path: string): boolean {
   const value = source[key];
+  const fullPath = `${path}.${key}`;
+  if (value === undefined) fail(fullPath, MISSING_MESSAGE, { received: 'undefined' });
   if (typeof value !== 'boolean') {
-    fail(`${path}.${key}`, `expected a boolean, received ${describeType(value)}`);
+    fail(fullPath, `expected a boolean, received ${describeType(value)}`);
   }
   return value;
 }
