@@ -85,7 +85,8 @@ Tests use the built-in `node:test` runner with `node:assert/strict`:
 
 ## Extension guide
 
-- New use case: add a method to `NotesService` operating through `NoteStore`; keep validation in `core`.
+- New use case: add a method to `NotesService` operating through `NoteStore`; compose pure helpers from `note.ts`, `note-collection.ts` and `note-query.ts` rather than adding logic to the service or CLI. Keep validation in `core`.
 - New command: extend `CommandName` and `parseArgs` in `args.ts`, add help text in `help.ts`, add allowed options and a handler case in `commands.ts`, then document it in `README.md` and `CHANGELOG.md`.
-- New storage backend: implement `NoteStore` under `src/io/` and wire it in `main.ts`.
-- New configuration field: add it to `config/default.json`, extend `SECTION_KEYS` and `validateConfig` (and `mergeConfig` automatically picks it up), then document the field.
+- New storage backend: implement `NoteStore` under `src/io/` and wire it in `cli/context.ts`.
+- New configuration field: add it to `config/default.json`, extend the model in `core/models/config.ts`, `SECTION_KEYS` and `validateConfig` (and `mergeConfig` automatically picks it up), then document the field.
+- New shared constant or bound: add it to `core/constants.ts` (or the relevant util module for primitive ids/dates/paths) and reference it from the model/config code rather than hard-coding literals.

@@ -84,9 +84,16 @@ node src/cli/index.ts list --config ./my-config.json --data-dir ./notes-data
 │   └── architecture.md       # layering, data flow, extension guide
 ├── src/
 │   ├── core/                 # domain logic; no CLI or filesystem concerns
-│   │   ├── config.ts         # AppConfig types, validateConfig, mergeConfig
+│   │   ├── constants.ts      # shared constants (limits, bounds, versions)
+│   │   ├── config.ts         # validateConfig and mergeConfig
 │   │   ├── errors.ts         # AppError hierarchy and error codes
-│   │   ├── note.ts           # Note model, validation, summaries, search matching
+│   │   ├── models/           # pure type definitions and projections
+│   │   │   ├── config.ts     # AppConfig types, toNotesSettings
+│   │   │   ├── note.ts       # Note/NoteSummary types, DEFAULT_NOTE_LIMITS
+│   │   │   └── index.ts      # barrel exporting all models
+│   │   ├── note.ts           # field normalization, note construction, validation
+│   │   ├── note-collection.ts# immutable collection helpers (append, remove, ids)
+│   │   ├── note-query.ts     # resolveNote, sorting, filtering, search, summaries
 │   │   ├── notes-service.ts  # use cases: add, list, get, search, remove
 │   │   └── store.ts          # NoteStore port implemented by io adapters
 │   ├── io/                   # adapters around the outside world
@@ -94,22 +101,25 @@ node src/cli/index.ts list --config ./my-config.json --data-dir ./notes-data
 │   │   └── file-store.ts     # atomic JSON file implementation of NoteStore
 │   ├── cli/                  # thin entry point and presentation
 │   │   ├── index.ts          # executable entry (`#!/usr/bin/env node`)
-│   │   ├── main.ts           # bootstrap + dispatch + exit codes
-│   │   ├── args.ts           # pure argument parser
+│   │   ├── main.ts           # argument dispatch + exit code mapping
+│   │   ├── context.ts        # composition: config, data dir, store, service
+│   │   ├── constants.ts      # process exit codes
+│   │   ├── args.ts           # pure argument parser and payload-option guard
 │   │   ├── commands.ts       # command handlers over NotesService
 │   │   ├── help.ts           # help text
 │   │   ├── render.ts         # text/JSON rendering
 │   │   ├── io.ts             # stdout/stderr abstraction
 │   │   └── version.ts        # app name and version constants
-│   └── utils/                # reusable primitives
-│       ├── dates.ts          # ISO timestamp validation and formatting
+│   └── utils/                # reusable primitives (no CLI/IO imports)
+│       ├── dates.ts          # ISO timestamp validation, requirements and formatting
 │       ├── errors.ts         # generic error helpers
-│       ├── ids.ts            # id generation and validation
+│       ├── ids.ts            # id generation, validation, prefix bounds
+│       ├── paths.ts          # plain file name and safe relative path predicates
 │       └── validate.ts       # string/integer/object guards
 └── tests/                    # node:test suites (unit + CLI integration)
 ```
 
-Dependency direction: `cli → core → utils` and `cli → io → core`. The `core` layer never imports from `cli` or `io`.
+Dependency direction: `cli → core → utils` and `cli → io → core`. The `core` layer never imports from `cli` or `io`. `core/note.ts`, `core/config.ts` and `core/notes-service.ts` re-export the model types and helpers from their new modules (`core/models/`, `core/note-query.ts`) so existing imports stay stable.
 
 ## Configuration
 
