@@ -89,18 +89,125 @@ async function readJsonFile(
 ): Promise<unknown> {
   let outcome: ReadFileOutcome;
   try {
-    return JSON.parse(raw);
-  } catch (error) {
-    throw new ConfigError(`Configuration file is not valid JSON: ${filePath}`, {
-      filePath,
-      reason: getErrorMessage(error),
+    outcome = await readUtf8FileBounded(filePath, {
+      runtime: options,
+      maxBytes: options.maxBytes,
+      operation: `read ${label} file`,
     });
+  } catch (error) {
+    const code = getErrorCode(error);
+    throw createConfigError(
+      error,
+      `Unable to read ${label} file at ${filePath}${code === undefined ? '' : ` (${code})`}`,
+      { operation: 'read', filePath },
+    );
+  }
+  if (outcome.status === 'missing') {
+    const missing = errnoError('ENOENT', `no such file or directory, open '${filePath}'`);
+    throw createConfigError(missing, `Unable to read ${label} file at ${filePath} (ENOENT)`, {
+      operation: 'read',
+      filePath,
+    });
+  }
+  if (outcome.status === 'directory') {
+    const directory = errnoError('EISDIR', `illegal operation on a directory, read '${filePath}'`);
+    throw createConfigError(directory, `Unable to read ${label} file at ${filePath} (EISDIR)`, {
+      operation: 'read',
+      filePath,
+    });
+  }
+  if (outcome.status === 'too-large') {
+    const tooLarge = errnoError(
+      'EFBIG',
+      `file size ${outcome.size} exceeds limit of ${outcome.maxBytes} bytes`,
+    );
+    throw createConfigError(
+      tooLarge,
+      `Configuration file is too large: ${filePath} (${outcome.size} bytes exceeds limit of ${outcome.maxBytes} bytes)`,
+      { operation: 'read', filePath, kind: 'too-large', code: 'EFBIG' },
+      { size: outcome.size, maxBytes: outcome.maxBytes },
+    );
+  }
+  try {
+    return JSON.parse(outcome.text);
+  } catch (error) {
+    throw createConfigError(
+      error,
+      `Configuration file is not valid JSON: ${filePath}`,
+      {
+        operation: 'parse',
+        filePath,
+        kind: 'invalid-data',
+        hint: 'check the file for syntax errors such as trailing commas',
+      },
+      { reason: getErrorMessage(error) },
+    );
   }
 }
 
-export async function loadDefaultConfig(): Promise<AppConfig> {
-  const raw = await readJsonFile(DEFAULT_CONFIG_PATH, 'default configuration');
+function ensureConfigError(error: unknown, fallbackMessage: string, filePath: string): ConfigError {
+  if (error instanceof ConfigError) return error;
+  if (isAppError(error)) {
+    return createConfigError(error, error.message, { operation: 'load', filePath });
+  }
+  return createConfigError(error, `${fallbackMessage}: ${getErrorMessage(error)}`, {
+    operation: 'load',
+    filePath,
+  });
+}
+
+async function loadBundledConfig(options: ResolvedConfigLoadOptions): Promise<AppConfig> {
+  const raw = await readJsonFile(DEFAULT_CONFIG_PATH, 'default configuration', options);
   return sanitizeConfig(raw);
+}
+
+/**
+ * Structured variant of {@link loadDefaultConfig}: returns
+ * `{ ok: true, value }` or `{ ok: false, error }` instead of throwing.
+ */
+export async function loadDefaultConfigResult(
+  options?: ConfigLoadOptions,
+): Promise<Result<AppConfig, ConfigError>> {
+  return tryResult(
+    async () => {
+      const resolved = normalizeConfigOptions(options);
+      return loadBundledConfig(resolved);
+    },
+    (error) => ensureConfigError(error, 'Failed to load default configuration', DEFAULT_CONFIG_PATH),
+  );
+}
+
+/**
+ * Load the bundled default configuration, validating it through the same
+ * schema used for user overrides.
+ */
+export async function loadDefaultConfig(options?: ConfigLoadOptions): Promise<AppConfig> {
+  const result = await loadDefaultConfigResult(options);
+  if (result.ok) return result.value;
+  throw result.error;
+}
+
+/**
+ * Structured variant of {@link loadConfig}: loads the bundled defaults,
+ * optionally merges a partial user configuration file and returns a frozen,
+ * fully validated snapshot as a {@link Result}.
+ */
+export async function loadConfigResult(
+  overridesPath?: string,
+  options?: ConfigLoadOptions,
+): Promise<Result<AppConfig, ConfigError>> {
+  const fallbackPath = typeof overridesPath === 'string' ? overridesPath : DEFAULT_CONFIG_PATH;
+  return tryResult(
+    async () => {
+      const resolved = normalizeConfigOptions(options);
+      const base = await loadBundledConfig(resolved);
+      if (overridesPath === undefined) return base;
+      const path = normalizeConfigPath(overridesPath);
+      const overrides = await readJsonFile(path, 'configuration', resolved);
+      return sanitizeConfig(mergeConfig(base, overrides));
+    },
+    (error) => ensureConfigError(error, 'Failed to load configuration', fallbackPath),
+  );
 }
 
 /**
