@@ -49,25 +49,37 @@ export class NotesService {
   private readonly generateId: (options: { prefix: string; length: number }) => string;
 
   constructor(options: NotesServiceOptions) {
-    if (options === null || typeof options !== 'object') {
-      throw new ValidationError('NotesService options must be an object');
-    }
-    const { store, config } = options;
+    const opts = requireObject(options, 'NotesService options') as unknown as NotesServiceOptions;
+    const { store, config } = opts;
     if (
-      store === null ||
-      typeof store !== 'object' ||
+      !isPlainObject(store) ||
       typeof store.readAll !== 'function' ||
       typeof store.writeAll !== 'function'
     ) {
       throw new ValidationError('NotesService requires a store with readAll() and writeAll()');
     }
-    if (config === null || typeof config !== 'object' || config.notes === undefined) {
+    if (!isPlainObject(config) || !isPlainObject(config.notes)) {
       throw new ValidationError('NotesService requires a resolved configuration');
     }
+    const notes = config.notes as unknown as Record<string, unknown>;
+    validateNoteLimits(notes, 'config.notes');
+    const maxListLimit = requireIntegerInRange(notes.maxListLimit, 'config.notes.maxListLimit', {
+      min: 1,
+      max: CONFIG_BOUNDS.maxListLimit.max,
+    });
+    requireIntegerInRange(notes.defaultListLimit, 'config.notes.defaultListLimit', {
+      min: 1,
+      max: maxListLimit,
+    });
+    const now = opts.now === undefined ? (): Date => new Date() : requireFunction(opts.now, 'NotesService now');
+    const generateId =
+      opts.generateId === undefined
+        ? (idOptions: { prefix: string; length: number }): string => createId(idOptions)
+        : requireFunction(opts.generateId, 'NotesService generateId');
     this.store = store;
     this.config = config;
-    this.now = options.now ?? (() => new Date());
-    this.generateId = options.generateId ?? ((idOptions) => createId(idOptions));
+    this.now = now as () => Date;
+    this.generateId = generateId as (idOptions: { prefix: string; length: number }) => string;
   }
 
   get settings(): NotesSettings {
@@ -83,6 +95,8 @@ export class NotesService {
   }
 
   async add(input: CreateNoteInput): Promise<Note> {
+    // Validate the input before touching storage so bad requests fail fast.
+    normalizeNoteInput(input, this.limits);
     const notes = await this.store.readAll();
     const note = this.buildNewNote(input, notes);
     await this.store.writeAll(appendNote(notes, note));
@@ -90,18 +104,17 @@ export class NotesService {
   }
 
   async list(options: ListOptions = {}): Promise<NoteSummary[]> {
-    if (options === null || typeof options !== 'object') {
-      throw new ValidationError('list options must be an object');
-    }
-    const limit = this.resolveLimit(options.limit);
+    const opts = requireObject(options, 'list options') as unknown as ListOptions;
+    const limit = this.resolveLimit(opts.limit);
     const tagFilter =
-      options.tag === undefined ? undefined : normalizeTag(options.tag, this.limits, 'tag filter');
+      opts.tag === undefined ? undefined : normalizeTag(opts.tag, this.limits, 'tag filter');
     const notes = await this.store.readAll();
     const filtered = tagFilter === undefined ? [...notes] : filterNotesByTag(notes, tagFilter);
     return summarizeNotes(sortByRecency(filtered).slice(0, limit));
   }
 
   async get(idOrPrefix: string): Promise<Note> {
+    const query = requireString(idOrPrefix, 'note id', { min: 1, max: MAX_LOOKUP_ID_LENGTH });
     const notes = await this.store.readAll();
     return resolveNote(notes, idOrPrefix);
   }
