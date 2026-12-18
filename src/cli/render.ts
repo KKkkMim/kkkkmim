@@ -1,3 +1,4 @@
+import type { BatchRemoveResult, BatchTagResult, TagStat } from '../core/models/features.ts';
 import type { Note, NoteSummary } from '../core/note.ts';
 import type { DateDisplayFormat } from '../utils/dates.ts';
 import { formatDate } from '../utils/dates.ts';

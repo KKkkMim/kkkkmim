@@ -190,11 +190,89 @@ export async function executeCommand(
       if (invocation.positional.length === 0 && tags.length === 0) {
         throw new UsageError('search requires a query or at least one --tag filter');
       }
-      const summaries = await env.service.search(invocation.positional.join(' '), {
-        limit: parseLimitOption(invocation.options.limit, config),
-      });
+      const limit = parseLimitOption(invocation.options.limit, config);
+      const sort = parseSortOption(invocation.options.sort);
+      const tagMode = parseTagMode(invocation.options.allTags);
+      const summaries =
+        invocation.positional.length === 0
+          ? await env.service.filter({ tags, tagMode, sort }, { limit })
+          : await env.service.search(invocation.positional.join(' '), {
+              limit,
+              tags,
+              tagMode,
+              sort,
+            });
       if (invocation.json) io.stdout(renderJson(summaries, pretty));
       else for (const line of renderSummaryList(summaries, dateFormat)) io.stdout(line);
+      return;
+    }
+    case 'tags': {
+      assertPositionalCount(invocation, 0);
+      const stats = await env.service.listTags({
+        limit:
+          invocation.options.limit === undefined
+            ? undefined
+            : parseLimitOption(invocation.options.limit, config),
+        minCount: parseMinCountOption(invocation.options.minCount, config),
+      });
+      if (invocation.json) io.stdout(renderJson(stats, pretty));
+      else for (const line of renderTagStats(stats)) io.stdout(line);
+      return;
+    }
+    case 'batch': {
+      const [actionToken, ...targets] = invocation.positional;
+      if (actionToken === undefined) {
+        throw new UsageError('batch requires an action: remove, tag or untag');
+      }
+      const action = parseBatchAction(actionToken);
+      if (targets.length === 0) {
+        throw new UsageError(`batch ${action} requires at least one note id`);
+      }
+      const mode = parseBatchMode(invocation.options.bestEffort);
+      if (action === 'remove') {
+        if (invocation.options.tags.length > 0) {
+          throw new UsageError('batch remove does not support --tag');
+        }
+        const result = await env.service.batchRemove(targets, { mode });
+        if (invocation.json) {
+          io.stdout(
+            renderJson(
+              {
+                action,
+                removed: result.removed,
+                remaining: result.notes.length,
+                skipped: result.skipped,
+              },
+              pretty,
+            ),
+          );
+        } else {
+          for (const line of renderBatchRemove(result)) io.stdout(line);
+        }
+        return;
+      }
+      if (invocation.options.tags.length === 0) {
+        throw new UsageError(`batch ${action} requires at least one --tag`);
+      }
+      const result =
+        action === 'tag'
+          ? await env.service.batchAddTags(targets, invocation.options.tags, { mode })
+          : await env.service.batchRemoveTags(targets, invocation.options.tags, { mode });
+      if (invocation.json) {
+        io.stdout(
+          renderJson(
+            {
+              action,
+              updated: result.updated,
+              unchanged: result.unchanged,
+              skipped: result.skipped,
+            },
+            pretty,
+          ),
+        );
+      } else {
+        for (const line of renderBatchTag(action, result)) io.stdout(line);
+      }
       return;
     }
     case 'remove': {
