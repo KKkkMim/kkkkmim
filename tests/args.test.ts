@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { UsageError } from '../src/core/errors.ts';
-import { parseArgs, resolveCommandName } from '../src/cli/args.ts';
+import { hasPayloadOptions, parseArgs, resolveCommandName } from '../src/cli/args.ts';
 
 function isUsageError(error: unknown, pattern: RegExp): boolean {
   return error instanceof UsageError && error.code === 'USAGE_ERROR' && pattern.test(error.message);
@@ -122,4 +122,45 @@ test('missing or malformed option values raise UsageError', () => {
 test('non-array or non-string arguments are rejected', () => {
   assert.throws(() => parseArgs('add' as unknown as string[]), /arguments must be an array/);
   assert.throws(() => parseArgs([42] as unknown as string[]), /Argument at index 0 must be a string/);
+});
+
+test('feature flags parse for search, tags and batch', () => {
+  const search = parseArgs(['search', '--tag', 'work', '--tag=ops', '--all-tags', '--sort', 'title', '-s', 'id']);
+  assert.equal(search.command, 'search');
+  assert.deepEqual(search.options.tags, ['work', 'ops']);
+  assert.equal(search.options.allTags, true);
+  assert.equal(search.options.sort, 'id');
+
+  const tags = parseArgs(['tags', '--min-count', '2', '--limit', '5']);
+  assert.equal(tags.command, 'tags');
+  assert.equal(tags.options.minCount, '2');
+  assert.equal(tags.options.limit, '5');
+  assert.equal(tags.options.bestEffort, undefined);
+
+  const batch = parseArgs(['batch', 'remove', 'n-1', 'n-2', '--best-effort']);
+  assert.equal(batch.command, 'batch');
+  assert.deepEqual(batch.positional, ['remove', 'n-1', 'n-2']);
+  assert.equal(batch.options.bestEffort, true);
+  assert.equal(batch.options.allTags, undefined);
+
+  assert.equal(resolveCommandName('tags'), 'tags');
+  assert.equal(resolveCommandName(' BATCH '), 'batch');
+
+  assert.throws(
+    () => parseArgs(['search', '--all-tags=yes']),
+    (error: unknown) => isUsageError(error, /--all-tags does not accept a value/),
+  );
+  assert.throws(
+    () => parseArgs(['batch', 'remove', '--best-effort=1']),
+    (error: unknown) => isUsageError(error, /--best-effort does not accept a value/),
+  );
+  assert.throws(
+    () => parseArgs(['search', '--sort']),
+    (error: unknown) => isUsageError(error, /--sort requires a value/),
+  );
+
+  assert.equal(hasPayloadOptions(parseArgs(['help', '--all-tags'])), true);
+  assert.equal(hasPayloadOptions(parseArgs(['version', '--best-effort'])), true);
+  assert.equal(hasPayloadOptions(parseArgs(['list', '--sort', 'title'])), true);
+  assert.equal(hasPayloadOptions(parseArgs(['list'])), false);
 });

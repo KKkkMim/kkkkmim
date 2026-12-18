@@ -283,3 +283,169 @@ test('CLI surfaces storage corruption as a storage error', async (t) => {
   assert.equal(result.code, 1);
   assert.match(result.err, /STORAGE_ERROR: Notes file is not valid JSON/);
 });
+
+test('CLI supports tag statistics, filtered search and batch operations', async (t) => {
+  const dir = await tempDir(t, 'kkkkmim-features-');
+  const base = ['--data-dir', dir];
+
+  const addNote = async (args: string[]): Promise<{ id: string }> => {
+    const result = await run(['add', ...args, '--json', ...base]);
+    assert.equal(result.code, 0, result.err);
+    return JSON.parse(result.out) as { id: string };
+  };
+
+  const first = await addNote(['--title', 'Alpha release', '--body', 'ship it', '--tag', 'Work', '--tag', 'dev']);
+  const second = await addNote(['--title', 'Beta release', '--body', 'later', '--tag', 'work']);
+  const third = await addNote(['--title', 'Café notes', '--body', 'ÉCOLE', '--tag', 'ops']);
+
+  const tagsJson = await run(['tags', '--json', ...base]);
+  assert.equal(tagsJson.code, 0, tagsJson.err);
+  const stats = JSON.parse(tagsJson.out) as Array<{ tag: string; count: number }>;
+  assert.deepEqual(stats.map((entry) => [entry.tag, entry.count]), [['work', 2], ['dev', 1], ['ops', 1]]);
+
+  const tagsText = await run(['tags', ...base]);
+  assert.equal(tagsText.code, 0, tagsText.err);
+  assert.match(tagsText.out, /work\s+2/);
+  assert.match(tagsText.out, /dev\s+1/);
+
+  const minCount = await run(['tags', '--min-count', '2', '--json', ...base]);
+  assert.equal(minCount.code, 0, minCount.err);
+  assert.deepEqual(JSON.parse(minCount.out), [{ tag: 'work', count: 2 }]);
+
+  const anyTag = await run(['search', '--tag', 'work', '--tag', 'ops', '--json', ...base]);
+  assert.equal(anyTag.code, 0, anyTag.err);
+  assert.deepEqual(
+    (JSON.parse(anyTag.out) as Array<{ id: string }>).map((item) => item.id).sort(),
+    [first.id, second.id, third.id].sort(),
+  );
+
+  const allTags = await run(['search', '--tag', 'work', '--tag', 'dev', '--all-tags', '--json', ...base]);
+  assert.equal(allTags.code, 0, allTags.err);
+  assert.deepEqual((JSON.parse(allTags.out) as Array<{ id: string }>).map((item) => item.id), [first.id]);
+
+  const byTitle = await run(['search', '--tag', 'work', '--sort', 'title', '--json', ...base]);
+  assert.equal(byTitle.code, 0, byTitle.err);
+  assert.deepEqual(
+    (JSON.parse(byTitle.out) as Array<{ title: string }>).map((item) => item.title),
+    ['Alpha release', 'Beta release'],
+  );
+
+  const unicode = await run(['search', 'CAFE\u0301', '--json', ...base]);
+  assert.equal(unicode.code, 0, unicode.err);
+  assert.deepEqual((JSON.parse(unicode.out) as Array<{ id: string }>).map((item) => item.id), [third.id]);
+
+  const tagged = await run(['batch', 'tag', '--tag', 'Docs', first.id, second.id, '--json', ...base]);
+  assert.equal(tagged.code, 0, tagged.err);
+  const tagResult = JSON.parse(tagged.out) as {
+    action: string;
+    updated: Array<{ id: string; tags: string[] }>;
+  };
+  assert.equal(tagResult.action, 'tag');
+  assert.deepEqual(tagResult.updated.map((item) => item.id), [first.id, second.id]);
+  assert.deepEqual(tagResult.updated[0].tags, ['work', 'dev', 'docs']);
+
+  const sameTags = await run(['batch', 'tag', '--tag', 'docs', first.id, second.id, ...base]);
+  assert.equal(sameTags.code, 0, sameTags.err);
+  assert.equal(sameTags.out, 'No notes changed.');
+
+  const untagged = await run(['batch', 'untag', '--tag', 'docs', first.id, second.id, '--json', ...base]);
+  assert.equal(untagged.code, 0, untagged.err);
+  const untagResult = JSON.parse(untagged.out) as { updated: Array<{ tags: string[] }> };
+  assert.deepEqual(untagResult.updated[0].tags, ['work', 'dev']);
+
+  const strictMissing = await run(['batch', 'remove', first.id, 'n-missing1', ...base]);
+  assert.equal(strictMissing.code, 1);
+  assert.match(strictMissing.err, /NOT_FOUND/);
+
+  const bestEffort = await run(['batch', 'remove', first.id, 'n-missing1', '--best-effort', '--json', ...base]);
+  assert.equal(bestEffort.code, 0, bestEffort.err);
+  const removeResult = JSON.parse(bestEffort.out) as {
+    removed: Array<{ id: string }>;
+    remaining: number;
+    skipped: string[];
+  };
+  assert.deepEqual(removeResult.removed.map((item) => item.id), [first.id]);
+  assert.equal(removeResult.remaining, 2);
+  assert.deepEqual(removeResult.skipped, ['n-missing1']);
+
+  const removeText = await run(['batch', 'remove', second.id, ...base]);
+  assert.equal(removeText.code, 0, removeText.err);
+  assert.match(removeText.out, /Removed 1 note/);
+
+  const emptyBatch = await run(['batch', 'remove', 'n-nothing1', '--best-effort', ...base]);
+  assert.equal(emptyBatch.code, 0, emptyBatch.err);
+  assert.equal(emptyBatch.out, 'No notes removed.\nSkipped n-nothing1 (not found)');
+
+  const noChange = await run(['batch', 'untag', '--tag', 'nope', third.id, ...base]);
+  assert.equal(noChange.code, 0, noChange.err);
+  assert.equal(noChange.out, 'No notes changed.');
+});
+
+test('CLI reports usage errors for the new feature options', async (t) => {
+  const dir = await tempDir(t, 'kkkkmim-feature-errors-');
+  const base = ['--data-dir', dir];
+
+  const noAction = await run(['batch', ...base]);
+  assert.equal(noAction.code, 2);
+  assert.match(noAction.err, /USAGE_ERROR: batch requires an action: remove, tag or untag/);
+
+  const badAction = await run(['batch', 'frobnicate', 'n-1', ...base]);
+  assert.equal(badAction.code, 2);
+  assert.match(badAction.err, /USAGE_ERROR: Unknown batch action: frobnicate/);
+
+  const noTargets = await run(['batch', 'remove', ...base]);
+  assert.equal(noTargets.code, 2);
+  assert.match(noTargets.err, /batch remove requires at least one note id/);
+
+  const tagWithoutTag = await run(['batch', 'tag', 'n-1', ...base]);
+  assert.equal(tagWithoutTag.code, 2);
+  assert.match(tagWithoutTag.err, /batch tag requires at least one --tag/);
+
+  const removeWithTag = await run(['batch', 'remove', '--tag', 'dev', 'n-1', ...base]);
+  assert.equal(removeWithTag.code, 2);
+  assert.match(removeWithTag.err, /batch remove does not support --tag/);
+
+  const conflict = await run(['batch', 'tag', '--tag', 'x', '--all-tags', 'n-1', ...base]);
+  assert.equal(conflict.code, 2);
+  assert.match(conflict.err, /batch does not support --all-tags/);
+
+  const badSort = await run(['search', 'x', '--sort', 'size', ...base]);
+  assert.equal(badSort.code, 2);
+  assert.match(badSort.err, /--sort must be one of: recency, title, id/);
+
+  const sortOnList = await run(['list', '--sort', 'title', ...base]);
+  assert.equal(sortOnList.code, 2);
+  assert.match(sortOnList.err, /list does not support --sort/);
+
+  const allTagsOnList = await run(['list', '--all-tags', ...base]);
+  assert.equal(allTagsOnList.code, 2);
+  assert.match(allTagsOnList.err, /list does not support --all-tags/);
+
+  const minCountOnList = await run(['list', '--min-count', '2', ...base]);
+  assert.equal(minCountOnList.code, 2);
+  assert.match(minCountOnList.err, /list does not support --min-count/);
+
+  const badMinCount = await run(['tags', '--min-count', '0', ...base]);
+  assert.equal(badMinCount.code, 2);
+  assert.match(badMinCount.err, /USAGE_ERROR: --min-count must be between 1 and 200/);
+
+  const tagsPositional = await run(['tags', 'extra', ...base]);
+  assert.equal(tagsPositional.code, 2);
+  assert.match(tagsPositional.err, /tags expects no positional arguments/);
+
+  const helpTags = await run(['help', 'tags']);
+  assert.equal(helpTags.code, 0);
+  assert.match(helpTags.out, /kkkkmim tags \[--min-count <n>\] \[--limit <n>\]/);
+
+  const helpBatch = await run(['batch', '--help']);
+  assert.equal(helpBatch.code, 0);
+  assert.match(helpBatch.out, /kkkkmim batch <remove\|tag\|untag>/);
+
+  const versionFeatureFlag = await run(['version', '--all-tags']);
+  assert.equal(versionFeatureFlag.code, 2);
+  assert.match(versionFeatureFlag.err, /version does not accept positional arguments or note options/);
+
+  const helpFeatureFlag = await run(['help', '--sort', 'title']);
+  assert.equal(helpFeatureFlag.code, 2);
+  assert.match(helpFeatureFlag.err, /help does not accept note options/);
+});
