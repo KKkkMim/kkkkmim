@@ -1,8 +1,5 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
-import { randomBytes } from 'node:crypto';
 import { STORE_FORMAT_VERSION } from '../core/constants.ts';
-import { StorageError, ValidationError } from '../core/errors.ts';
+import { StorageError, ValidationError, getErrorMessage } from '../core/errors.ts';
 import type { Note, NoteLimits } from '../core/models/note.ts';
 import { DEFAULT_NOTE_LIMITS } from '../core/models/note.ts';
 import { validateNote } from '../core/note.ts';

@@ -212,14 +212,14 @@ export async function loadConfigResult(
 
 /**
  * Load the bundled default configuration and, when provided, merge a partial
- * user configuration file over it.
+ * user configuration file over it. Configuration reads are bounded by
+ * `maxBytes`, a per-attempt timeout and retries for transient I/O failures.
  */
-export async function loadConfig(overridesPath?: string): Promise<AppConfig> {
-  const base = await loadDefaultConfig();
-  if (overridesPath === undefined) return base;
-  if (typeof overridesPath !== 'string' || overridesPath.trim() === '') {
-    throw new ConfigError('Configuration path must be a non-empty string', { received: overridesPath });
-  }
-  const overrides = await readJsonFile(overridesPath, 'configuration');
-  return sanitizeConfig(mergeConfig(base, overrides));
+export async function loadConfig(
+  overridesPath?: string,
+  options?: ConfigLoadOptions,
+): Promise<AppConfig> {
+  const result = await loadConfigResult(overridesPath, options);
+  if (result.ok) return result.value;
+  throw result.error;
 }
