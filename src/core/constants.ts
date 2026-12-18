@@ -20,6 +20,10 @@ export const MAX_ID_ATTEMPTS = 5;
 export const DEFAULT_PREVIEW_LENGTH = 80;
 /** Maximum accepted length of a search query. */
 export const MAX_SEARCH_QUERY_LENGTH = 200;
+/** Maximum number of tag filters accepted in one query. */
+export const MAX_TAG_FILTERS = 50;
+/** Maximum number of targets accepted in a single batch operation. */
+export const MAX_BATCH_TARGETS = 500;
 
 export interface NumericBound {
   readonly min: number;
