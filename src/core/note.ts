@@ -226,6 +226,8 @@ export function matchesQuery(note: Note, query: string): boolean {
   // canonically equivalent spellings and non-ASCII case variants match.
   const needle = typeof query === 'string' ? normalizeForSearch(query.trim()) : '';
   if (needle.length === 0) return false;
-  const haystack = `${source.title}\n${source.body}\n${source.tags.join(' ')}`.toLowerCase();
+  const haystack = normalizeForSearch(
+    `${source.title}\n${source.body}\n${source.tags.join(' ')}`,
+  );
   return haystack.includes(needle);
 }

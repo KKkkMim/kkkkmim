@@ -2,10 +2,31 @@ import { StorageError, ValidationError } from './errors.ts';
 import { CONFIG_BOUNDS, MAX_ID_ATTEMPTS, MAX_SEARCH_QUERY_LENGTH } from './constants.ts';
 import type { AppConfig, NotesSettings } from './models/config.ts';
 import { toNotesSettings } from './models/config.ts';
+import type {
+  BatchRemoveResult,
+  BatchTagOptions,
+  BatchTagResult,
+  BatchTargetOptions,
+  NoteFilterCriteria,
+  SortOrder,
+  TagFilterMode,
+  TagStat,
+  TagStatsOptions,
+} from './models/features.ts';
 import type { CreateNoteInput, Note, NoteLimits, NoteSummary } from './models/note.ts';
 import { buildNote, normalizeNoteInput, normalizeTag, validateNoteLimits } from './note.ts';
 import { appendNote, collectNoteIds, removeNoteById } from './note-collection.ts';
-import { filterNotesByTag, resolveNote, searchNotes, sortByRecency, summarizeNotes } from './note-query.ts';
+import { filterNotesByTag, resolveNote, sortByRecency, summarizeNotes } from './note-query.ts';
+import {
+  addTagsToNotes,
+  collectTagStats,
+  filterNotes,
+  normalizeFilterCriteria,
+  removeNotesByIds,
+  removeTagsFromNotes,
+  requireBatchTags,
+  requireBatchTargets,
+} from './features/index.ts';
 import type { NoteStore } from './store.ts';
 import {
   isPlainObject,
@@ -18,6 +39,17 @@ import {
 import { MAX_LOOKUP_ID_LENGTH, createId, isValidId } from '../utils/ids.ts';
 
 export { resolveNote } from './note-query.ts';
+export type {
+  BatchRemoveResult,
+  BatchTagOptions,
+  BatchTagResult,
+  BatchTargetOptions,
+  NoteFilterCriteria,
+  SortOrder,
+  TagFilterMode,
+  TagStat,
+  TagStatsOptions,
+} from './models/features.ts';
 
 export interface NotesServiceOptions {
   store: NoteStore;
@@ -33,6 +65,26 @@ export interface ListOptions {
 
 export interface SearchOptions {
   limit?: number;
+  /** Single tag filter; shorthand for `tags: [tag]`. */
+  tag?: string;
+  /** One or more tag filters; combined with `tag` when both are supplied. */
+  tags?: string | readonly string[];
+  /** How multiple tag filters combine: `any` (default) or `all`. */
+  tagMode?: TagFilterMode;
+  /** Result ordering: `recency` (default), `title` or `id`. */
+  sort?: SortOrder;
+}
+
+export interface FilterOptions {
+  limit?: number;
+}
+
+function collectSearchTagInput(options: SearchOptions): unknown {
+  const { tag, tags } = options;
+  if (tag === undefined) return tags;
+  if (tags === undefined) return tag;
+  if (Array.isArray(tags)) return [tag, ...tags];
+  return [tag, tags];
 }
 
 /**
@@ -40,7 +92,8 @@ export interface SearchOptions {
  *
  * The service itself only coordinates: validation and note construction live
  * in `note.ts`, collection updates in `note-collection.ts`, query helpers in
- * `note-query.ts` and settings projection in `models/config.ts`.
+ * `note-query.ts`, tagging/search/batch features in `features/` and settings
+ * projection in `models/config.ts`.
  */
 export class NotesService {
   readonly config: AppConfig;
