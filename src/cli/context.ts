@@ -1,10 +1,11 @@
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { UsageError } from '../core/errors.ts';
 import type { AppConfig } from '../core/models/config.ts';
 import { NotesService } from '../core/notes-service.ts';
 import { loadConfig } from '../io/config.ts';
 import { FileNoteStore } from '../io/file-store.ts';
+import { resolveWithinBase } from '../io/paths.ts';
 import type { ParsedInvocation } from './args.ts';
 import type { CommandEnvironment } from './commands.ts';
 
