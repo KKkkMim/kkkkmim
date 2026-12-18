@@ -2,6 +2,7 @@ import { NotFoundError, ValidationError } from './errors.ts';
 import type { Note, NoteSummary } from './models/note.ts';
 import { requireNoteList } from './note-collection.ts';
 import { createNoteSummary, matchesQuery } from './note.ts';
+import { sortNotes } from './features/search.ts';
 import { MAX_LOOKUP_ID_LENGTH } from '../utils/ids.ts';
 import { requireString } from '../utils/validate.ts';
 
@@ -29,17 +30,11 @@ export function resolveNote(notes: readonly Note[], idOrPrefix: unknown): Note {
 
 /**
  * Order notes from most to least recently updated, breaking ties by creation
- * time and then id so results are deterministic.
+ * time and then id so results are deterministic (delegates to the shared
+ * `sortNotes` comparator in the search feature module).
  */
 export function sortByRecency(notes: readonly Note[]): Note[] {
-  const list = requireNoteList(notes);
-  return [...list].sort((left, right) => {
-    const updated = Date.parse(right.updatedAt) - Date.parse(left.updatedAt);
-    if (updated !== 0) return updated;
-    const created = Date.parse(right.createdAt) - Date.parse(left.createdAt);
-    if (created !== 0) return created;
-    return left.id.localeCompare(right.id);
-  });
+  return sortNotes(requireNoteList(notes), 'recency');
 }
 
 export function filterNotesByTag(notes: readonly Note[], tag: string): Note[] {

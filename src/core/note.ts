@@ -21,6 +21,7 @@ import {
 import { createId, requireId } from '../utils/ids.ts';
 import { requireIsoTimestamp, toIsoTimestamp } from '../utils/dates.ts';
 import { describeType, requireString } from '../utils/validate.ts';
+import { normalizeForSearch, normalizeTagText } from '../utils/text.ts';
 
 export type {
   CreateNoteInput,
@@ -54,10 +55,13 @@ export function validateNoteLimits(
 
 export function normalizeTag(value: unknown, limits: NoteLimits, label = 'tag'): string {
   const validatedLimits = validateNoteLimits(limits);
-  const tag = requireString(value, label, {
-    min: 1,
-    max: validatedLimits.maxTagLength,
-  }).toLowerCase();
+  // Trim, NFC-compose and lowercase so canonically equivalent tags dedupe.
+  const tag = normalizeTagText(
+    requireString(value, label, {
+      min: 1,
+      max: validatedLimits.maxTagLength,
+    }),
+  );
   if (/\s/.test(tag)) {
     throw new ValidationError(`${label} must not contain whitespace`, { label, tag });
   }
@@ -218,7 +222,9 @@ export function createNoteSummary(note: Note, previewLength: number = DEFAULT_PR
 
 export function matchesQuery(note: Note, query: string): boolean {
   const source = requireObject(note, 'note') as unknown as Note;
-  const needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
+  // Unicode-aware matching: both sides are NFC-composed and lowercased so
+  // canonically equivalent spellings and non-ASCII case variants match.
+  const needle = typeof query === 'string' ? normalizeForSearch(query.trim()) : '';
   if (needle.length === 0) return false;
   const haystack = `${source.title}\n${source.body}\n${source.tags.join(' ')}`.toLowerCase();
   return haystack.includes(needle);
