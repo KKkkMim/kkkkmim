@@ -194,6 +194,12 @@ export function parseArgs(argv: readonly string[]): ParsedInvocation {
       case 'limit':
         options.limit = value;
         break;
+      case 'sort':
+        options.sort = value;
+        break;
+      case 'minCount':
+        options.minCount = value;
+        break;
       case 'dataDir':
         options.dataDir = value;
         break;

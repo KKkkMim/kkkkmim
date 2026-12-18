@@ -1,9 +1,23 @@
 import { UsageError, ValidationError } from '../core/errors.ts';
 import type { AppConfig } from '../core/config.ts';
+import { BATCH_ACTIONS, SORT_ORDERS } from '../core/models/features.ts';
+import type {
+  BatchAction,
+  BatchMode,
+  SortOrder,
+  TagFilterMode,
+} from '../core/models/features.ts';
 import type { NotesService } from '../core/notes-service.ts';
 import type { CommandName, ParsedInvocation } from './args.ts';
 import type { CliIo } from './io.ts';
-import { renderJson, renderNote, renderSummaryList } from './render.ts';
+import {
+  renderBatchRemove,
+  renderBatchTag,
+  renderJson,
+  renderNote,
+  renderSummaryList,
+  renderTagStats,
+} from './render.ts';
 import { toInteger } from '../utils/validate.ts';
 
 export type ActionCommand = Exclude<CommandName, 'help' | 'version'>;
@@ -14,13 +28,23 @@ export interface CommandEnvironment {
   storeLocation: string;
 }
 
-type PayloadOption = 'title' | 'body' | 'tag' | 'limit';
+type PayloadOption =
+  | 'title'
+  | 'body'
+  | 'tag'
+  | 'limit'
+  | 'sort'
+  | 'minCount'
+  | 'allTags'
+  | 'bestEffort';
 
 const ALLOWED_PAYLOAD_OPTIONS: Record<ActionCommand, readonly PayloadOption[]> = {
   add: ['title', 'body', 'tag'],
   list: ['tag', 'limit'],
   show: [],
-  search: ['limit'],
+  search: ['tag', 'limit', 'sort', 'allTags'],
+  tags: ['limit', 'minCount'],
+  batch: ['tag', 'bestEffort'],
   remove: [],
   config: [],
 };
@@ -40,7 +64,8 @@ function assertPositionalCount(invocation: ParsedInvocation, expected: number): 
 function rejectUnsupportedOptions(invocation: ParsedInvocation): void {
   const command = invocation.command as ActionCommand;
   const allowed = ALLOWED_PAYLOAD_OPTIONS[command];
-  if (invocation.options.title !== undefined && !allowed.includes('title')) {
+  const { options } = invocation;
+  if (options.title !== undefined && !allowed.includes('title')) {
     throw new UsageError(`${command} does not support --title`);
   }
   if (invocation.options.body !== undefined && !allowed.includes('body')) {
