@@ -45,6 +45,10 @@ export interface CliOptions {
   body?: string;
   tags: string[];
   limit?: string;
+  sort?: string;
+  minCount?: string;
+  allTags?: boolean;
+  bestEffort?: boolean;
   dataDir?: string;
   configFile?: string;
 }
@@ -58,8 +62,9 @@ export interface ParsedInvocation {
 }
 
 /**
- * True when the invocation carries note-payload options (`--title`, `--body`,
- * `--tag`, `--limit`). Used to reject them on `help`/`version` and to check
+ * True when the invocation carries command-payload options (`--title`,
+ * `--body`, `--tag`, `--limit`, `--sort`, `--min-count`, `--all-tags`,
+ * `--best-effort`). Used to reject them on `help`/`version` and to check
  * per-command support.
  */
 export function hasPayloadOptions(invocation: ParsedInvocation): boolean {
@@ -68,11 +73,23 @@ export function hasPayloadOptions(invocation: ParsedInvocation): boolean {
     options.title !== undefined ||
     options.body !== undefined ||
     options.tags.length > 0 ||
-    options.limit !== undefined
+    options.limit !== undefined ||
+    options.sort !== undefined ||
+    options.minCount !== undefined ||
+    options.allTags === true ||
+    options.bestEffort === true
   );
 }
 
-type ValueField = 'title' | 'body' | 'tag' | 'limit' | 'dataDir' | 'configFile';
+type ValueField =
+  | 'title'
+  | 'body'
+  | 'tag'
+  | 'limit'
+  | 'sort'
+  | 'minCount'
+  | 'dataDir'
+  | 'configFile';
 
 const VALUE_FLAGS: Record<string, ValueField> = {
   '--title': 'title',
@@ -83,6 +100,9 @@ const VALUE_FLAGS: Record<string, ValueField> = {
   '-g': 'tag',
   '--limit': 'limit',
   '-l': 'limit',
+  '--sort': 'sort',
+  '-s': 'sort',
+  '--min-count': 'minCount',
   '--data-dir': 'dataDir',
   '--config': 'configFile',
 };
@@ -135,6 +155,16 @@ export function parseArgs(argv: readonly string[]): ParsedInvocation {
     if (name === '--version' || name === '-v') {
       rejectInlineValue(name, inlineValue);
       version = true;
+      continue;
+    }
+    if (name === '--all-tags') {
+      rejectInlineValue(name, inlineValue);
+      options.allTags = true;
+      continue;
+    }
+    if (name === '--best-effort') {
+      rejectInlineValue(name, inlineValue);
+      options.bestEffort = true;
       continue;
     }
 
