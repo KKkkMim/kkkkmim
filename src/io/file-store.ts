@@ -4,14 +4,70 @@ import type { Note, NoteLimits } from '../core/models/note.ts';
 import { DEFAULT_NOTE_LIMITS } from '../core/models/note.ts';
 import { validateNote } from '../core/note.ts';
 import type { NoteStore } from '../core/store.ts';
-import { getErrorCode, getErrorMessage } from '../utils/errors.ts';
 import { describeType, isPlainObject } from '../utils/validate.ts';
+import { atomicWriteFile } from './atomic.ts';
+import { createStorageError, errnoError, toStorageError } from './errors.ts';
+import { resolveFilePath } from './paths.ts';
+import type { ReadFileOutcome } from './read.ts';
+import { readUtf8FileBounded } from './read.ts';
+import type { Result } from './result.ts';
+import { err, ok } from './result.ts';
+import type { IoGuardOptions, IoRuntimeOptions } from './runtime.ts';
+import { normalizeIoOptions } from './runtime.ts';
 
 export { STORE_FORMAT_VERSION };
+
+/** Default upper bound for the persisted notes file (32 MiB). */
+export const DEFAULT_MAX_STORE_BYTES = 32 * 1024 * 1024;
+/** Hard ceiling accepted for `maxBytes` in {@link FileStoreOptions}. */
+export const MAX_STORE_BYTES_LIMIT = 256 * 1024 * 1024;
 
 export interface StoreDocument {
   version: number;
   notes: Note[];
+}
+
+export interface FileStoreOptions extends IoGuardOptions {
+  /** Maximum accepted notes file size in bytes. */
+  readonly maxBytes?: number;
+  /** When provided, the resolved file path must stay inside this directory. */
+  readonly rootDir?: string;
+}
+
+export interface FileStoreRuntimeOptions extends IoRuntimeOptions {
+  readonly maxBytes: number;
+  readonly rootDir: string | undefined;
+}
+
+const STORE_OPTION_KEYS = ['maxBytes', 'rootDir'] as const;
+
+function normalizeStoreOptions(options: FileStoreOptions): FileStoreRuntimeOptions {
+  const runtime = normalizeIoOptions(options, 'store options', STORE_OPTION_KEYS);
+  const source = options as FileStoreOptions;
+  const maxBytes = source.maxBytes === undefined ? DEFAULT_MAX_STORE_BYTES : source.maxBytes;
+  if (
+    typeof maxBytes !== 'number' ||
+    !Number.isInteger(maxBytes) ||
+    maxBytes < 1 ||
+    maxBytes > MAX_STORE_BYTES_LIMIT
+  ) {
+    throw new ValidationError(
+      `store options.maxBytes must be an integer between 1 and ${MAX_STORE_BYTES_LIMIT}`,
+      { received: maxBytes },
+    );
+  }
+  const { rootDir } = source;
+  if (rootDir !== undefined) {
+    if (typeof rootDir !== 'string' || rootDir.trim() === '') {
+      throw new ValidationError('store options.rootDir must be a non-empty string', {
+        received: describeType(rootDir),
+      });
+    }
+    if (rootDir.includes('\0')) {
+      throw new ValidationError('store options.rootDir must not contain null bytes', { received: rootDir });
+    }
+  }
+  return Object.freeze({ ...runtime, maxBytes, rootDir });
 }
 
 /**
@@ -76,12 +132,15 @@ export function encodeStoreDocument(notes: readonly Note[], limits: NoteLimits =
 export class FileNoteStore implements NoteStore {
   readonly filePath: string;
   readonly limits: NoteLimits;
+  readonly options: FileStoreRuntimeOptions;
 
-  constructor(filePath: string, limits: NoteLimits = DEFAULT_NOTE_LIMITS) {
-    if (typeof filePath !== 'string' || filePath.trim() === '') {
-      throw new ValidationError('filePath must be a non-empty string');
-    }
-    this.filePath = filePath;
+  constructor(
+    filePath: string,
+    limits: NoteLimits = DEFAULT_NOTE_LIMITS,
+    options: FileStoreOptions = {},
+  ) {
+    const resolvedOptions = normalizeStoreOptions(options);
+    this.filePath = resolveFilePath(filePath, resolvedOptions.rootDir, 'filePath');
     this.limits = limits;
   }
 
