@@ -253,19 +253,32 @@ export class FileNoteStore implements NoteStore {
         }),
       );
     }
-    const document = encodeStoreDocument(notes, this.limits);
-    const serialized = `${JSON.stringify(document, null, 2)}\n`;
-    const tempPath = `${this.filePath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+    let document: StoreDocument;
     try {
-      await mkdir(dirname(this.filePath), { recursive: true });
-      await writeFile(tempPath, serialized, 'utf8');
-      await rename(tempPath, this.filePath);
+      document = encodeStoreDocument(notes, this.limits);
     } catch (error) {
-      await rm(tempPath, { force: true }).catch(() => undefined);
-      throw new StorageError(`Failed to write notes file at ${this.filePath}: ${getErrorMessage(error)}`, {
-        filePath: this.filePath,
-        code: getErrorCode(error),
+      if (error instanceof StorageError) return err(error);
+      return err(toStorageError(error, this.filePath, 'Failed to encode notes', 'encode'));
+    }
+    const serialized = `${JSON.stringify(document, null, 2)}\n`;
+    try {
+      await atomicWriteFile(this.filePath, serialized, {
+        timeoutMs: this.options.timeoutMs,
+        retries: this.options.retries,
+        retryDelayMs: this.options.retryDelayMs,
+        label: 'notes file',
       });
+      return ok(undefined);
+    } catch (error) {
+      if (error instanceof StorageError) return err(error);
+      return err(
+        toStorageError(
+          error,
+          this.filePath,
+          `Failed to write notes file at ${this.filePath}`,
+          'write',
+        ),
+      );
     }
   }
 }
