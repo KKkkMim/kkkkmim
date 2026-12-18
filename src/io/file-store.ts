@@ -142,6 +142,7 @@ export class FileNoteStore implements NoteStore {
     const resolvedOptions = normalizeStoreOptions(options);
     this.filePath = resolveFilePath(filePath, resolvedOptions.rootDir, 'filePath');
     this.limits = limits;
+    this.options = resolvedOptions;
   }
 
   describe(): string {
@@ -149,16 +150,60 @@ export class FileNoteStore implements NoteStore {
   }
 
   async readAll(): Promise<Note[]> {
-    let raw: string;
+    const result = await this.readAllResult();
+    if (result.ok) return result.value;
+    throw result.error;
+  }
+
+  /**
+   * Structured variant of {@link readAll}. A missing file is reported as a
+   * successful empty list; I/O and corruption failures are returned as
+   * `{ ok: false, error }`.
+   */
+  async readAllResult(): Promise<Result<Note[], StorageError>> {
+    let outcome: ReadFileOutcome;
     try {
-      raw = await readFile(this.filePath, 'utf8');
-    } catch (error) {
-      if (getErrorCode(error) === 'ENOENT') return [];
-      throw new StorageError(`Failed to read notes file at ${this.filePath}: ${getErrorMessage(error)}`, {
-        filePath: this.filePath,
-        code: getErrorCode(error),
+      outcome = await readUtf8FileBounded(this.filePath, {
+        runtime: this.options,
+        maxBytes: this.options.maxBytes,
+        operation: 'read notes file',
       });
+    } catch (error) {
+      return err(
+        createStorageError(
+          error,
+          `Failed to read notes file at ${this.filePath}: ${getErrorMessage(error)}`,
+          { operation: 'read', filePath: this.filePath },
+        ),
+      );
     }
+
+    if (outcome.status === 'missing') return ok([]);
+    if (outcome.status === 'directory') {
+      const directory = errnoError('EISDIR', `illegal operation on a directory, read '${this.filePath}'`);
+      return err(
+        createStorageError(
+          directory,
+          `Failed to read notes file at ${this.filePath}: ${getErrorMessage(directory)}`,
+          { operation: 'read', filePath: this.filePath },
+        ),
+      );
+    }
+    if (outcome.status === 'too-large') {
+      const tooLarge = errnoError(
+        'EFBIG',
+        `file size ${outcome.size} exceeds limit of ${outcome.maxBytes} bytes`,
+      );
+      return err(
+        createStorageError(
+          tooLarge,
+          `Notes file is too large at ${this.filePath} (${outcome.size} bytes exceeds limit of ${outcome.maxBytes} bytes)`,
+          { operation: 'read', filePath: this.filePath, kind: 'too-large', code: 'EFBIG' },
+          { size: outcome.size, maxBytes: outcome.maxBytes },
+        ),
+      );
+    }
+
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
