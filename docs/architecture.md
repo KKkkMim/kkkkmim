@@ -4,6 +4,7 @@
 
 - Keep domain rules (notes, configuration, validation) independent from the CLI and from filesystem details.
 - Make every boundary validate its input and fail with a typed error.
+- Keep IO adapters behind timeout/retry guards, bounded reads, atomic writes and path containment checks, and expose structured `Result` variants alongside throwing APIs.
 - Keep the CLI entry point thin: parse arguments, bootstrap dependencies, dispatch, map errors to exit codes.
 - Stay dependency-free and runnable directly with Node.js 22+ (native TypeScript type stripping, ESM, `node:test`).
 
@@ -27,9 +28,15 @@ src/cli  ──▶ src/io ──▶ src/core ──▶ src/utils
   - `note-collection.ts`: pure immutable collection helpers — `collectNoteIds`, `appendNote`, `removeNoteById`. Exports `requireNoteRecord`/`requireNoteList` guards, rejects invalid ids and duplicate-id appends.
   - `store.ts`: `NoteStore` port (`readAll`, `writeAll`, `describe`).
   - `notes-service.ts`: `NotesService` use cases (`add`, `list`, `get`, `search`, `remove`). Coordinates the store with the modules above; constructor validates the store, injected `now`/`generateId` functions and config limits; `add`/`get`/`remove` validate input ids and note fields before touching storage. Exposes `settings` (projected via `toNotesSettings`) and re-exports `resolveNote` for compatibility.
-- `src/io/` holds adapters:
-  - `config.ts`: reads `config/default.json` relative to the module URL and merges an optional user file. Loaded configs are passed through `sanitizeConfig`, so the IO boundary always returns an immutable, fully validated snapshot.
-  - `file-store.ts`: `FileNoteStore`, an atomic JSON-file implementation of `NoteStore` with format versioning and corruption checks. `decodeStoreDocument` and `encodeStoreDocument` convert between the file format and domain notes.
+- `src/io/` holds adapters around the outside world:
+  - `errors.ts`: errno classification (`classifyIoError`, `isRetryableIoError`, `ioErrorHint`), the `IoTimeoutError` type, and builders (`createStorageError`, `createConfigError`, `toStorageError`, `errnoError`) that attach structured details (`operation`, `filePath`, `kind`, `code`, `retryable`, `hint`) and the original error as `cause`.
+  - `runtime.ts`: timeout and retry guards (`withTimeout`, `withRetry`) plus `normalizeIoOptions`, which validates `{ timeoutMs, retries, retryDelayMs }`, rejects unknown option keys and fills defaults (5000 ms, 2 retries, 25 ms backoff).
+  - `result.ts`: minimal `Result<T, E>` type and helpers (`ok`, `err`, `isOk`, `isErr`, `mapResult`, `mapError`, `unwrapOr`, `unwrapResult`, `getResultError`, `tryResult`).
+  - `paths.ts`: lexical path safety checks — `isPathWithinBase`, `resolveWithinBase`, `requireFilePath`, `resolveFilePath` reject null bytes, trailing directory separators, `..` traversal and absolute paths outside a `rootDir`.
+  - `read.ts`: `readUtf8FileBounded`, a size-bounded UTF-8 reader that returns a discriminated outcome (`ok`, `missing`, `too-large`, `directory`) and wraps OS calls in timeout/retry guards; unexpected OS errors propagate for caller-specific mapping.
+  - `atomic.ts`: `atomicWriteFile` / `atomicWriteFileResult` write to `<file>.<pid>.<random>.tmp`, optionally `fsync`, rename over the target and clean up the temp file on every failure; both are protected by timeout and retry guards.
+  - `config.ts`: reads `config/default.json` relative to the module URL and merges an optional user file. Reads are bounded (`maxBytes`, default 256 KiB) and guarded by timeout/retry; paths are validated; raw failures become `ConfigError` with structured details. Loaded configs pass through `sanitizeConfig`, so the IO boundary always returns an immutable, fully validated snapshot. `loadConfigResult` / `loadDefaultConfigResult` return `Result<AppConfig, ConfigError>`; the throwing `loadConfig` / `loadDefaultConfig` unwrap them.
+  - `file-store.ts`: `FileNoteStore`, an atomic JSON-file implementation of `NoteStore` with format versioning and corruption checks. `decodeStoreDocument` and `encodeStoreDocument` convert between the file format and domain notes. Reads enforce `maxBytes` and distinguish missing files, directories, oversized files and invalid JSON; writes validate before touching the disk and use `atomicWriteFile`. Options `{ maxBytes, rootDir, timeoutMs, retries, retryDelayMs }` are validated in the constructor and `rootDir` constrains the file path. `readAllResult` / `writeAllResult` return structured results; `readAll` / `writeAll` throw the contained `StorageError`.
 - `src/cli/` is the presentation and composition layer:
   - `args.ts`: pure argument parser returning a `ParsedInvocation`, throwing `UsageError` for malformed input, plus `hasPayloadOptions` shared by dispatch and handlers.
   - `help.ts`, `render.ts`, `io.ts`, `version.ts`, `constants.ts`: presentation helpers and process exit codes.
