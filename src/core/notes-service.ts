@@ -172,12 +172,51 @@ export class NotesService {
     return resolveNote(notes, query);
   }
 
+  /**
+   * Search notes by free text with optional tag filters and ordering.
+   * The query remains required for backwards compatibility; use
+   * {@link NotesService.filter} for tag-only queries.
+   */
   async search(query: string, options: SearchOptions = {}): Promise<NoteSummary[]> {
     const opts = requireObject(options, 'search options') as unknown as SearchOptions;
     const normalizedQuery = requireString(query, 'search query', { min: 1, max: MAX_SEARCH_QUERY_LENGTH });
     const limit = this.resolveLimit(opts.limit);
+    const criteria = normalizeFilterCriteria(
+      {
+        query: normalizedQuery,
+        tags: collectSearchTagInput(opts),
+        tagMode: opts.tagMode,
+        sort: opts.sort,
+      },
+      this.limits,
+    );
     const notes = await this.store.readAll();
-    return summarizeNotes(sortByRecency(searchNotes(notes, normalizedQuery)).slice(0, limit));
+    const matches = filterNotes(notes, criteria, { limits: this.limits });
+    return summarizeNotes(matches.slice(0, limit));
+  }
+
+  /**
+   * Filter notes with structured criteria. Requires at least one criterion
+   * (a non-blank query or at least one tag); an empty criteria object throws
+   * `VALIDATION_ERROR` instead of matching everything.
+   */
+  async filter(criteria: NoteFilterCriteria, options: FilterOptions = {}): Promise<NoteSummary[]> {
+    const opts = requireObject(options, 'filter options') as unknown as FilterOptions;
+    const limit = this.resolveLimit(opts.limit);
+    const normalized = normalizeFilterCriteria(criteria, this.limits);
+    const notes = await this.store.readAll();
+    const matches = filterNotes(notes, normalized, { limits: this.limits });
+    return summarizeNotes(matches.slice(0, limit));
+  }
+
+  /**
+   * Aggregate tag usage counts, most used first with ties broken by tag name.
+   * Returns an empty list when there are no notes.
+   */
+  async listTags(options: TagStatsOptions = {}): Promise<TagStat[]> {
+    const opts = requireObject(options, 'tag stats options') as unknown as TagStatsOptions;
+    const notes = await this.store.readAll();
+    return collectTagStats(notes, opts);
   }
 
   async remove(idOrPrefix: string): Promise<Note> {
@@ -186,6 +225,75 @@ export class NotesService {
     const target = resolveNote(notes, query);
     await this.store.writeAll(removeNoteById(notes, target.id));
     return target;
+  }
+
+  /**
+   * Remove several notes atomically. An empty target list is a no-op (no
+   * write). `strict` mode (default) fails before writing when any target is
+   * missing; `best-effort` skips missing targets and reports them.
+   */
+  async batchRemove(
+    targets: readonly string[],
+    options: BatchTargetOptions = {},
+  ): Promise<BatchRemoveResult> {
+    const opts = requireObject(options, 'batch options') as unknown as BatchTargetOptions;
+    const normalizedTargets = requireBatchTargets(targets);
+    const notes = await this.store.readAll();
+    const result = removeNotesByIds(notes, normalizedTargets, { mode: opts.mode });
+    if (result.removed.length > 0) {
+      await this.store.writeAll(result.notes);
+    }
+    return result;
+  }
+
+  /**
+   * Add tags to several notes in one write. Notes already carrying all tags
+   * are left untouched (reported in `unchanged`) and no write occurs when
+   * nothing changed.
+   */
+  async batchAddTags(
+    targets: readonly string[],
+    tags: readonly string[] | string,
+    options: BatchTagOptions = {},
+  ): Promise<BatchTagResult> {
+    return this.runTagBatch(targets, tags, options, 'add');
+  }
+
+  /**
+   * Remove tags from several notes in one write. Notes without any of the
+   * tags are left untouched (reported in `unchanged`).
+   */
+  async batchRemoveTags(
+    targets: readonly string[],
+    tags: readonly string[] | string,
+    options: BatchTagOptions = {},
+  ): Promise<BatchTagResult> {
+    return this.runTagBatch(targets, tags, options, 'remove');
+  }
+
+  private async runTagBatch(
+    targets: readonly string[],
+    tags: readonly string[] | string,
+    options: BatchTagOptions,
+    action: 'add' | 'remove',
+  ): Promise<BatchTagResult> {
+    const opts = requireObject(options, 'batch options') as unknown as BatchTagOptions;
+    const normalizedTargets = requireBatchTargets(targets);
+    const normalizedTags = requireBatchTags(tags, this.limits);
+    const notes = await this.store.readAll();
+    const operationOptions: BatchTagOptions = {
+      mode: opts.mode,
+      now: opts.now ?? this.now(),
+      limits: this.limits,
+    };
+    const result =
+      action === 'add'
+        ? addTagsToNotes(notes, normalizedTargets, normalizedTags, operationOptions)
+        : removeTagsFromNotes(notes, normalizedTargets, normalizedTags, operationOptions);
+    if (result.updated.length > 0) {
+      await this.store.writeAll(result.notes);
+    }
+    return result;
   }
 
   private resolveLimit(limit: number | undefined): number {

@@ -1,12 +1,24 @@
 import { UsageError } from '../core/errors.ts';
 
-export type CommandName = 'add' | 'list' | 'show' | 'search' | 'remove' | 'config' | 'help' | 'version';
+export type CommandName =
+  | 'add'
+  | 'list'
+  | 'show'
+  | 'search'
+  | 'tags'
+  | 'batch'
+  | 'remove'
+  | 'config'
+  | 'help'
+  | 'version';
 
 const COMMAND_NAMES: readonly CommandName[] = [
   'add',
   'list',
   'show',
   'search',
+  'tags',
+  'batch',
   'remove',
   'config',
   'help',
