@@ -206,19 +206,52 @@ export class FileNoteStore implements NoteStore {
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(raw);
+      parsed = JSON.parse(outcome.text);
     } catch (error) {
-      throw new StorageError(`Notes file is not valid JSON: ${this.filePath}`, {
-        filePath: this.filePath,
-        reason: getErrorMessage(error),
-      });
+      return err(
+        createStorageError(
+          error,
+          `Notes file is not valid JSON: ${this.filePath}`,
+          {
+            operation: 'parse',
+            filePath: this.filePath,
+            kind: 'invalid-data',
+            hint: 'inspect the file for truncated or malformed JSON',
+          },
+          { reason: getErrorMessage(error) },
+        ),
+      );
     }
-    return decodeStoreDocument(parsed, this.limits, this.filePath);
+    try {
+      return ok(decodeStoreDocument(parsed, this.limits, this.filePath));
+    } catch (error) {
+      if (error instanceof StorageError) return err(error);
+      return err(
+        toStorageError(error, this.filePath, `Failed to decode notes file at ${this.filePath}`, 'decode'),
+      );
+    }
   }
 
   async writeAll(notes: readonly Note[]): Promise<void> {
+    const result = await this.writeAllResult(notes);
+    if (result.ok) return;
+    throw result.error;
+  }
+
+  /**
+   * Structured variant of {@link writeAll}. Notes are validated and encoded
+   * before any filesystem access, then persisted atomically with timeout and
+   * retry guards. Existing content is preserved on every failure path.
+   */
+  async writeAllResult(notes: readonly Note[]): Promise<Result<void, StorageError>> {
     if (!Array.isArray(notes)) {
-      throw new StorageError('notes must be an array', { received: describeType(notes) });
+      return err(
+        new StorageError('notes must be an array', {
+          operation: 'encode',
+          filePath: this.filePath,
+          received: describeType(notes),
+        }),
+      );
     }
     const document = encodeStoreDocument(notes, this.limits);
     const serialized = `${JSON.stringify(document, null, 2)}\n`;
