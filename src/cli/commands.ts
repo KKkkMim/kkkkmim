@@ -68,14 +68,26 @@ function rejectUnsupportedOptions(invocation: ParsedInvocation): void {
   if (options.title !== undefined && !allowed.includes('title')) {
     throw new UsageError(`${command} does not support --title`);
   }
-  if (invocation.options.body !== undefined && !allowed.includes('body')) {
+  if (options.body !== undefined && !allowed.includes('body')) {
     throw new UsageError(`${command} does not support --body`);
   }
-  if (invocation.options.tags.length > 0 && !allowed.includes('tag')) {
+  if (options.tags.length > 0 && !allowed.includes('tag')) {
     throw new UsageError(`${command} does not support --tag`);
   }
-  if (invocation.options.limit !== undefined && !allowed.includes('limit')) {
+  if (options.limit !== undefined && !allowed.includes('limit')) {
     throw new UsageError(`${command} does not support --limit`);
+  }
+  if (options.sort !== undefined && !allowed.includes('sort')) {
+    throw new UsageError(`${command} does not support --sort`);
+  }
+  if (options.minCount !== undefined && !allowed.includes('minCount')) {
+    throw new UsageError(`${command} does not support --min-count`);
+  }
+  if (options.allTags === true && !allowed.includes('allTags')) {
+    throw new UsageError(`${command} does not support --all-tags`);
+  }
+  if (options.bestEffort === true && !allowed.includes('bestEffort')) {
+    throw new UsageError(`${command} does not support --best-effort`);
   }
 }
 
@@ -87,6 +99,43 @@ function parseLimitOption(raw: string | undefined, config: AppConfig): number {
     if (error instanceof ValidationError) throw new UsageError(error.message);
     throw error;
   }
+}
+
+function parseMinCountOption(raw: string | undefined, config: AppConfig): number | undefined {
+  if (raw === undefined) return undefined;
+  try {
+    return toInteger(raw, '--min-count', { min: 1, max: config.notes.maxListLimit });
+  } catch (error) {
+    if (error instanceof ValidationError) throw new UsageError(error.message);
+    throw error;
+  }
+}
+
+function parseSortOption(raw: string | undefined): SortOrder {
+  if (raw === undefined) return 'recency';
+  const normalized = raw.trim().toLowerCase();
+  if (!(SORT_ORDERS as readonly string[]).includes(normalized)) {
+    throw new UsageError(`--sort must be one of: ${SORT_ORDERS.join(', ')}`);
+  }
+  return normalized as SortOrder;
+}
+
+function parseTagMode(allTags: boolean | undefined): TagFilterMode {
+  return allTags === true ? 'all' : 'any';
+}
+
+function parseBatchMode(bestEffort: boolean | undefined): BatchMode {
+  return bestEffort === true ? 'best-effort' : 'strict';
+}
+
+function parseBatchAction(raw: string): BatchAction {
+  const normalized = raw.trim().toLowerCase();
+  if (!(BATCH_ACTIONS as readonly string[]).includes(normalized)) {
+    throw new UsageError(
+      `Unknown batch action: ${raw} (expected ${BATCH_ACTIONS.join(', ')})`,
+    );
+  }
+  return normalized as BatchAction;
 }
 
 export async function executeCommand(
@@ -137,8 +186,9 @@ export async function executeCommand(
       return;
     }
     case 'search': {
-      if (invocation.positional.length === 0) {
-        throw new UsageError('search requires a query');
+      const tags = invocation.options.tags;
+      if (invocation.positional.length === 0 && tags.length === 0) {
+        throw new UsageError('search requires a query or at least one --tag filter');
       }
       const summaries = await env.service.search(invocation.positional.join(' '), {
         limit: parseLimitOption(invocation.options.limit, config),
