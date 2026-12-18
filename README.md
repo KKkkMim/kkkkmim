@@ -11,6 +11,7 @@ Personal developer notes CLI and sandbox, organized as a dependency-light Node.j
 - Layered configuration: bundled defaults in `config/default.json`, optional partial user overrides via `--config`.
 - Machine-readable `--json` output for every query command.
 - Typed error model with predictable exit codes.
+- Hardened I/O boundary: errno-to-domain error mapping, size-bounded reads, atomic writes with `fsync`, path containment checks, per-operation timeouts with bounded retries, and structured `Result` APIs (`loadConfigResult`, `readAllResult`, `writeAllResult`).
 
 ## Requirements
 

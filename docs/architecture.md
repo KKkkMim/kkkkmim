@@ -50,8 +50,8 @@ src/cli  ──▶ src/io ──▶ src/core ──▶ src/utils
 1. `parseArgs(argv)` converts raw tokens into a `ParsedInvocation` (command, positionals, options, flags). Unknown commands/options, missing option values and flags that receive inline values fail immediately with `USAGE_ERROR`.
 2. `version` and `help` short-circuit before any configuration or storage access.
 3. For action commands, `createCommandEnvironment` (`cli/context.ts`) calls `loadConfig(configPath?)`, which validates `config/default.json` and merges the optional user config. Unknown keys or invalid values raise `CONFIG_ERROR`.
-4. The data directory is resolved: `--data-dir` (relative to `cwd`) or `<homeDir>/<config.storage.directory>`.
-5. `FileNoteStore` is constructed with the resolved file path and note limits; `NotesService` is constructed with the store and config. It derives its `NotesSettings` via `toNotesSettings`.
+4. The data directory is resolved: `--data-dir` (relative to `cwd`) or `<homeDir>/<config.storage.directory>`. Configured relative directories are resolved with `resolveWithinBase` so they cannot escape the home directory; `--data-dir` rejects blank and null-byte values.
+5. `FileNoteStore` is constructed with `resolveWithinBase(dataDir, config.storage.fileName)`, the note limits and `{ rootDir: dataDir }`; `NotesService` is constructed with the store and config. It derives its `NotesSettings` via `toNotesSettings`.
 6. `executeCommand` validates command-specific arguments/options (for example, rejecting `--title` on `list`) and invokes the service, which delegates validation to `note.ts`, collection updates to `note-collection.ts` and sorting/filtering/search to `note-query.ts`. Output is rendered as text or JSON.
 7. Errors are reported by `main` as `<CODE>: <message>` on stderr with exit code `2` for usage errors and `1` for all other `AppError`s or unexpected failures.
 
@@ -66,8 +66,12 @@ src/cli  ──▶ src/io ──▶ src/core ──▶ src/utils
 | Note lookup | `resolveNote` (exact id, unique prefix, empty/overlong input) | `NotFoundError` / `ValidationError` |
 | Collections and queries | `requireNoteList` / `requireNoteRecord`, duplicate-id check in `appendNote`, non-empty search/tag criteria | `ValidationError` |
 | Service boundary | `NotesService` constructor (store shape, config limits, callable `now`/`generateId`); `add`/`get`/`remove`/`list`/`search` validate before reading or writing storage | `ValidationError` / `StorageError` |
-| Storage read | `decodeStoreDocument` (JSON object, format version, per-note validation, duplicate ids) | `StorageError` |
-| Storage write | `encodeStoreDocument` re-validates notes; `FileNoteStore.writeAll` writes to a temp file and renames atomically | `StorageError` |
+| IO options | `normalizeIoOptions` (object shape, unknown keys, integer bounds) in `FileNoteStore`, `loadConfig` and `atomicWriteFile` | `ValidationError` / `ConfigError` / `StorageError` |
+| Path resolution | `resolveWithinBase` in `cli/context.ts`, `resolveFilePath` with `rootDir` in `FileNoteStore`, `requireFilePath` in `atomicWriteFile` (blank paths, null bytes, trailing separators, `..` escapes, absolute paths outside the base) | `ValidationError` / `UsageError` |
+| File reads | `readUtf8FileBounded` (missing vs. directory vs. oversized vs. ok) plus timeout/retry guards | `ConfigError` / `StorageError` (`kind`, `code`, `retryable`, `hint`) |
+| Storage read | `decodeStoreDocument` (JSON object, format version, per-note validation, duplicate ids); invalid JSON, directories and oversized files are mapped with structured details | `StorageError` |
+| Storage write | `encodeStoreDocument` re-validates notes; `atomicWriteFile` writes to a temp file, `fsync`s and renames atomically with retry/cleanup | `StorageError` |
+| Structured results | `loadConfigResult`, `loadDefaultConfigResult`, `FileNoteStore.readAllResult` / `writeAllResult`, `atomicWriteFileResult` return `Result<T, E>` instead of throwing | `{ ok: false, error }` with the same typed errors |
 
 All validation helpers throw `AppError` subclasses carrying a stable `code`, frozen structured `details` and an optional `cause`; `serializeError` / `toAppError` in `core/errors.ts` convert untrusted thrown values at adapter boundaries.
 
@@ -75,7 +79,9 @@ Notes are immutable (`Object.freeze`) and timestamps are ISO-8601 UTC strings. S
 
 ## Persistence format
 
-`notes.json` contains `{ "version": 1, "notes": [ ... ] }`. Missing files read as an empty list. Writes go to `<file>.<pid>.<random>.tmp` in the target directory and are renamed over the destination, so readers never observe a partially written file.
+`notes.json` contains `{ "version": 1, "notes": [ ... ] }`. Missing files read as an empty list. Reads are bounded by `maxBytes` (default 32 MiB for the store, 256 KiB for configuration files) and wrapped in per-attempt timeouts with bounded retries for transient errors (`EBUSY`, `EAGAIN`, `ETXTBSY`, `EMFILE`, `ENFILE`, `EPERM`, `EACCES`).
+
+Writes go to `<file>.<pid>.<random>.tmp` in the target directory, are synced with `fsync` (configurable via `sync: false`), and are renamed over the destination, so readers never observe a partially written file. Any failure removes the temp file, preserves the previous content and throws a `StorageError` whose `details` include `operation`, `filePath`, `kind`, `code` (when available), `retryable` and `hint`. A `FileNoteStore` can be constrained to a base directory via `rootDir`; the CLI always sets it to the resolved data directory.
 
 ## Configuration
 
@@ -90,6 +96,7 @@ Tests use the built-in `node:test` runner with `node:assert/strict`:
 - `tests/errors.test.ts`: error code constants, subclass hierarchy, frozen details, `cause`, `toJSON`, `isAppError`, `toAppError`, `serializeError`.
 - `tests/boundaries.test.ts`: missing/dangerous config keys, frozen `sanitizeConfig` snapshots, note/record/collection/query/service boundary guards and fail-fast behavior.
 - `tests/guards.test.ts`: `requireId`, `isValidIdPrefix`, `requireIsoTimestamp`, plain-file-name and safe-relative-path predicates.
+- `tests/io.test.ts`: errno classification and hints, error builders, `Result` helpers, timeout/retry guards, option normalization, path containment, bounded reads, atomic writes (success, overwrite, binary, cleanup on failure, invalid input), config loading limits/results and `FileNoteStore` option/path/size/structured-result behaviour.
 - `tests/config.test.ts`: default config validity, config rejection cases, merging, loading files and IO errors.
 - `tests/note.test.ts`: note normalization, validation, summaries, search matching.
 - `tests/note-query.test.ts`: `resolveNote`, recency sorting, tag filtering, search filtering, summary mapping and immutable collection helpers.
