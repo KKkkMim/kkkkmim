@@ -99,8 +99,14 @@ node src/cli/index.ts list --config ./my-config.json --data-dir ./notes-data
 │   │   ├── notes-service.ts  # use cases: add, list, get, search, remove
 │   │   └── store.ts          # NoteStore port implemented by io adapters
 │   ├── io/                   # adapters around the outside world
-│   │   ├── config.ts         # load bundled + user configuration files
-│   │   └── file-store.ts     # atomic JSON file implementation of NoteStore
+│   │   ├── atomic.ts         # atomic writes (temp file + fsync + rename) and *Result wrapper
+│   │   ├── config.ts         # bounded loading of bundled + user configuration (+ *Result variants)
+│   │   ├── errors.ts         # errno classification, hints, StorageError/ConfigError mapping
+│   │   ├── file-store.ts     # atomic JSON NoteStore with size limits, rootDir and *Result methods
+│   │   ├── paths.ts          # lexical path safety checks and rootDir containment
+│   │   ├── read.ts           # bounded UTF-8 reader with structured outcomes
+│   │   ├── result.ts         # Result<T, E> helpers used by structured IO APIs
+│   │   └── runtime.ts        # timeout/retry guards and IO option normalization
 │   ├── cli/                  # thin entry point and presentation
 │   │   ├── index.ts          # executable entry (`#!/usr/bin/env node`)
 │   │   ├── main.ts           # argument dispatch + exit code mapping
@@ -149,6 +155,8 @@ User configuration files are partial: any subset of keys is merged over the defa
 
 Loaded configurations are passed through `sanitizeConfig`, which validates, normalizes and deep-freezes the document so shared settings cannot be mutated accidentally. The bundled `config/default.json` is validated by the same schema, so defaults cannot drift from the validation rules.
 
+Configuration reads are bounded by default (`maxBytes: 262144`, `timeoutMs: 5000`, `retries: 2`, `retryDelayMs: 25`). Advanced callers can tune these via `loadConfig(path, { maxBytes, timeoutMs, retries, retryDelayMs })` or use `loadConfigResult` / `loadDefaultConfigResult`, which return `{ ok: true, value }` or `{ ok: false, error }` instead of throwing. Configuration paths must be non-empty, non-null-byte file paths without a trailing directory separator; a directory path is reported as `EISDIR`.
+
 ```json
 {
   "notes": { "defaultListLimit": 5 },
@@ -183,6 +191,10 @@ Notes are persisted atomically (write to a temporary file, then rename) as:
 
 A missing file is treated as an empty note list. Invalid JSON, an unsupported format version, invalid records or duplicate ids are reported as `STORAGE_ERROR` and never silently overwritten.
 
+Write pipeline: `FileNoteStore` validates and encodes the notes before touching the filesystem, creates parent directories, writes `<file>.<pid>.<random>.tmp` with exclusive creation, optionally calls `fsync`, then renames the temp file over the destination. Any failure removes the temporary file, leaves the previous file intact and is mapped to `StorageError`. Reads are bounded by `maxBytes` (default 32 MiB) and both reads and writes are wrapped in per-attempt timeouts with bounded retries for transient errors (`EBUSY`, `EAGAIN`, `EPERM`, `EACCES`, ...).
+
+`FileNoteStore` accepts a third `options` argument: `{ timeoutMs, retries, retryDelayMs, maxBytes, rootDir }`. When `rootDir` is set, the resolved file path must stay inside it (relative paths resolve against `rootDir`; `..` escapes and absolute paths outside are rejected with `VALIDATION_ERROR`). The CLI wires `rootDir` to the resolved data directory as defense-in-depth. `readAllResult()` and `writeAllResult()` return structured `{ ok, value | error }` results; `readAll()` / `writeAll()` unwrap them and throw the stored error.
+
 ## Error handling and exit codes
 
 | Exit code | Meaning |
@@ -202,6 +214,8 @@ All expected failures derive from `AppError` (`ValidationError`, `NotFoundError`
 
 Boundary guards live in `src/core/validators.ts` (`requireObject`, `requirePresent`, `requireBoundedString`, `requireText`, `requireChoice`, `requireIntegerInRange`, `requireLimit`, `requireFunction`, `requireArray`, `requireIdentifier`, `requirePrefix`, `rejectUnknownKeys`). Note input, stored notes, collection/query helpers and `NotesService` validate their inputs before doing any work or touching storage, so invalid requests fail fast with an actionable `ValidationError`. Note records and input objects reject unknown keys to catch typos early.
 
+I/O failures are mapped in `src/io/errors.ts` (`classifyIoError`, `createStorageError`, `createConfigError`, `IoTimeoutError`) and carry structured details: `operation` (`read`, `parse`, `write`, `mkdir`, `rename`, `stat`, ...), `filePath`, `kind` (`not-found`, `permission`, `busy`, `no-space`, `is-directory`, `not-directory`, `invalid-path`, `invalid-options`, `invalid-data`, `too-large`, `timeout`, `aborted`, `unknown`), `code` (errno or synthetic code such as `EFBIG`), `retryable` and an actionable `hint` when known. `src/io/result.ts` provides `Result<T, E>`, `ok`, `err`, `isOk`, `isErr`, `mapResult`, `mapError`, `unwrapOr`, `unwrapResult`, `getResultError` and `tryResult` for the `*Result` IO APIs. Path containment is enforced by `src/io/paths.ts` (`isPathWithinBase`, `resolveWithinBase`, `requireFilePath`, `resolveFilePath`); the checks are lexical, so symlinks pointing outside a base directory are not detected.
+
 ## Testing
 
 ```bash
@@ -210,6 +224,6 @@ npm test
 node --test tests/*.test.ts
 ```
 
-The suite covers utils, validators, the error hierarchy, boundary guards for config/notes/collection/query/service, configuration validation/merging/sanitization, the note model, the JSON file store, the notes service and end-to-end CLI behaviour (all CLI tests use temporary directories).
+The suite covers utils, validators, the error hierarchy, boundary guards for config/notes/collection/query/service, configuration validation/merging/sanitization, the note model, hardened I/O (errno classification, result helpers, timeout/retry guards, path containment, bounded reads, atomic writes, config/store size limits and structured results) in `tests/io.test.ts`, the JSON file store, the notes service and end-to-end CLI behaviour (all CLI tests use temporary directories).
 
 See [`docs/architecture.md`](docs/architecture.md) for layering details and [CHANGELOG.md](CHANGELOG.md) for change history.
