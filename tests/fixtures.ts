@@ -61,6 +61,7 @@ export class MemoryStore implements NoteStore {
   }
 
   async readAll(): Promise<Note[]> {
+    this.reads += 1;
     return [...this.notes];
   }
 
@@ -72,6 +73,47 @@ export class MemoryStore implements NoteStore {
   describe(): string {
     return 'memory://notes';
   }
+}
+
+export interface TestServiceOptions {
+  notes?: readonly Note[];
+  config?: AppConfig;
+  store?: NoteStore;
+  now?: () => Date;
+  generateId?: (options: { prefix: string; length: number }) => string;
+}
+
+export interface TestServiceContext {
+  service: NotesService;
+  store: NoteStore;
+  config: AppConfig;
+}
+
+/**
+ * Build a `NotesService` backed by an in-memory store with a fixed clock and a
+ * deterministic id generator (sequence ids when none is supplied).
+ */
+export function createTestService(options: TestServiceOptions = {}): TestServiceContext {
+  const config = options.config ?? makeConfig();
+  const store = options.store ?? new MemoryStore(options.notes ?? []);
+  let generated = 0;
+  const generateId =
+    options.generateId ??
+    ((idOptions: { prefix: string; length: number }): string => {
+      generated += 1;
+      const suffix = generated
+        .toString(36)
+        .padStart(idOptions.length, '0')
+        .slice(-idOptions.length);
+      return `${idOptions.prefix}-${suffix}`;
+    });
+  const service = new NotesService({
+    store,
+    config,
+    now: options.now ?? (() => new Date(FIXED_NOW)),
+    generateId,
+  });
+  return { service, store, config };
 }
 
 export interface CapturedOutput {
