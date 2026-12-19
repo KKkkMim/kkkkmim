@@ -1,5 +1,6 @@
-import type { AppConfig } from '../src/core/models/config.ts';
+import type { AppConfig, NotesConfig, OutputConfig, StorageConfig } from '../src/core/models/config.ts';
 import type { Note } from '../src/core/models/note.ts';
+import { NotesService } from '../src/core/notes-service.ts';
 import type { NoteStore } from '../src/core/store.ts';
 import type { CliIo } from '../src/cli/io.ts';
 
