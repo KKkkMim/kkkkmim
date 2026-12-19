@@ -273,11 +273,18 @@ I/O failures are mapped in `src/io/errors.ts` (`classifyIoError`, `createStorage
 ## Testing
 
 ```bash
-npm test
-# or directly:
-node --test tests/*.test.ts
+npm test                          # root suites (tests/*.test.ts) + unit suites
+node --test tests/unit/*.test.ts  # unit suites only
 ```
 
-The suite covers utils (including Unicode text helpers), validators, the error hierarchy, boundary guards for config/notes/collection/query/service, configuration validation/merging/sanitization, the note model, hardened I/O (errno classification, result helpers, timeout/retry guards, path containment, bounded reads, atomic writes, config/store size limits and structured results) in `tests/io.test.ts`, tagging/search/batch feature edge cases in `tests/features.test.ts`, the JSON file store, the notes service and end-to-end CLI behaviour (all CLI tests use temporary directories).
+`tests/unit/` contains focused suites for core logic:
+
+- `validators.test.ts`, `utils.test.ts` — boundary validators, primitive guards, IDs, ISO dates and Unicode/ordering text helpers.
+- `errors.test.ts`, `io-errors.test.ts`, `result.test.ts` — error hierarchy/serialization, errno classification and `Result<T, E>` helpers.
+- `note.test.ts`, `note-query.test.ts` — note normalization/construction, stored-record validation, previews, query matching, prefix resolution and summaries.
+- `features-tags.test.ts`, `features-search.test.ts`, `features-batch.test.ts` — tag filtering/statistics, filter criteria and sorting, batch remove/tag/untag edge cases.
+- `notes-service.test.ts` — service orchestration: validation before storage access, id-collision retries, recency/limit handling, atomic batch writes and limit enforcement.
+
+Shared setup lives in `tests/fixtures.ts` (`makeConfig`, `makeNote`, `MemoryStore`, `createTestService`, `captureIo`), `tests/fixtures/sample-notes.ts` (shared sample notes) and `tests/helpers/index.ts` (coded-error assertions, fixed clocks, id-sequence generators). Root suites in `tests/` cover argument parsing, config loading/merging, core boundaries and end-to-end CLI behaviour (CLI tests use temporary directories).
 
 See [`docs/architecture.md`](docs/architecture.md) for layering details and [CHANGELOG.md](CHANGELOG.md) for change history.
