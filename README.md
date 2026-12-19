@@ -7,7 +7,10 @@ Personal developer notes CLI and sandbox, organized as a dependency-light Node.j
 
 - Create, list, show, search and remove notes from a single JSON file.
 - Strict validation for titles, bodies, tags, ids and timestamps.
-- Tag filtering, id-prefix matching and case-insensitive full-text search.
+- Tag filtering, id-prefix matching and case-insensitive, Unicode-aware full-text search.
+- Tag statistics (`tags`) and multi-tag filters (`any` / `--all-tags`).
+- Structured search/filtering with `--sort recency|title|id`, tag-only queries and deterministic ordering.
+- Batch operations (`batch remove|tag|untag`) with atomic `strict` (default) or `--best-effort` execution.
 - Layered configuration: bundled defaults in `config/default.json`, optional partial user overrides via `--config`.
 - Machine-readable `--json` output for every query command.
 - Typed error model with predictable exit codes.
@@ -41,7 +44,9 @@ By default notes are stored in `~/.kkkkmim/notes.json`. Override the location fo
 | `add` | Create a note | `-t, --title <text>` (required), `-b, --body <text>`, `-g, --tag <tag>` (repeatable) |
 | `list` | List notes, most recently updated first | `-l, --limit <n>`, `-g, --tag <tag>` |
 | `show <id-or-prefix>` | Print one note | |
-| `search <query...>` | Search title, body and tags | `-l, --limit <n>` |
+| `search [query...]` | Search title, body and tags; query optional with `--tag` | `-l, --limit <n>`, `-g, --tag <tag>` (repeatable), `--all-tags`, `-s, --sort recency\|title\|id` |
+| `tags` | List tags with usage counts, most used first | `--min-count <n>`, `-l, --limit <n>` |
+| `batch <remove\|tag\|untag> <id...>` | Apply remove/tag/untag to several notes in one write | `-g, --tag <tag>` (repeatable, required for tag/untag), `--best-effort` |
 | `remove <id-or-prefix>` | Delete one note | |
 | `config` | Print the resolved configuration as JSON | |
 | `help [command]` | Show general or command help | |
@@ -69,6 +74,19 @@ node src/cli/index.ts search deploy --json
 
 # Filter by tag (tags are lowercased and de-duplicated)
 node src/cli/index.ts list --tag ops
+
+# Tag statistics
+node src/cli/index.ts tags --min-count 2
+node src/cli/index.ts tags --json
+
+# Tag-only and multi-tag search (any by default, --all-tags requires every tag)
+node src/cli/index.ts search --tag ops --tag work
+node src/cli/index.ts search --tag ops --tag work --all-tags --sort title
+
+# Batch operations (strict by default; --best-effort skips missing ids)
+node src/cli/index.ts batch tag --tag reviewed <id1> <id2>
+node src/cli/index.ts batch untag --tag reviewed <id1> <id2>
+node src/cli/index.ts batch remove <id1> <id2> --best-effort
 
 # Custom data directory and user config
 node src/cli/index.ts config --config ./my-config.json
