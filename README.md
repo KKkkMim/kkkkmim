@@ -110,11 +110,17 @@ node src/cli/index.ts list --config ./my-config.json --data-dir ./notes-data
 │   │   ├── models/           # pure type definitions and projections
 │   │   │   ├── config.ts     # AppConfig types, toNotesSettings
 │   │   │   ├── note.ts       # Note/NoteSummary types, DEFAULT_NOTE_LIMITS
+│   │   │   ├── features.ts   # TagStat, filter criteria, batch result types and mode constants
 │   │   │   └── index.ts      # barrel exporting all models
+│   │   ├── features/         # tagging, search/filtering and batch features
+│   │   │   ├── tags.ts       # tag filter normalization, any/all filtering, tag statistics
+│   │   │   ├── search.ts     # criteria normalization, filterNotes, deterministic sorting
+│   │   │   ├── batch.ts      # batch remove/tag/untag with strict/best-effort modes
+│   │   │   └── index.ts      # barrel exporting feature APIs and types
 │   │   ├── note.ts           # field normalization, note construction, validation
 │   │   ├── note-collection.ts# immutable collection helpers (append, remove, ids)
 │   │   ├── note-query.ts     # resolveNote, sorting, filtering, search, summaries
-│   │   ├── notes-service.ts  # use cases: add, list, get, search, remove
+│   │   ├── notes-service.ts  # use cases: add, list, get, search, filter, listTags, batch*
 │   │   └── store.ts          # NoteStore port implemented by io adapters
 │   ├── io/                   # adapters around the outside world
 │   │   ├── atomic.ts         # atomic writes (temp file + fsync + rename) and *Result wrapper
@@ -141,11 +147,37 @@ node src/cli/index.ts list --config ./my-config.json --data-dir ./notes-data
 │       ├── errors.ts         # back-compat re-exports of the core error helpers
 │       ├── ids.ts            # id generation, validation, prefix bounds
 │       ├── paths.ts          # plain file name and safe relative path predicates
+│       ├── text.ts           # Unicode NFC normalization and deterministic string ordering
 │       └── validate.ts       # primitive string/integer/array guards
 └── tests/                    # node:test suites (unit + CLI integration)
 ```
 
 Dependency direction: `cli → core → utils` and `cli → io → core`. The `core` layer never imports from `cli` or `io`. `core/note.ts`, `core/config.ts` and `core/notes-service.ts` re-export the model types and helpers from their new modules (`core/models/`, `core/note-query.ts`) so existing imports stay stable.
+
+## Tagging, search and batch behavior
+
+The feature modules under `src/core/features/` define explicit edge-case behavior, exposed through `tags`, `search` and `batch`:
+
+| Feature | Edge case | Behavior |
+| --- | --- | --- |
+| Tag normalization | Case and Unicode form | Tags are trimmed, NFC-composed and lowercased; `É` and `e\u0301` collapse to `é` |
+| Tag filters | Duplicates | Repeated filters collapse; the canonical filter set is sorted, so input order does not matter |
+| Tag filters | Empty set | A request with no tags matches **no** notes (never "match everything"); the CLI rejects an empty tag list with `USAGE_ERROR` |
+| Tag filters | Combination | `any` by default; `--all-tags` requires every filter tag |
+| Tag stats (`tags`) | Blank tags | Ignored; each tag counts at most once per note |
+| Tag stats (`tags`) | Ordering | Count descending, then tag ascending (UTF-16 code unit order, independent of host locale) |
+| Search | Empty query | A query with no `--tag` filter fails (`USAGE_ERROR` in the CLI, `VALIDATION_ERROR` in the service); a blank query with filters is treated as absent |
+| Search | Unicode | Queries and note text are compared after NFC composition and lowercasing |
+| Search | Ordering | `--sort recency` (default), `title` or `id`; ties fall back to recency and then id |
+| Batch (`batch`) | Missing targets | `strict` (default) fails before any write with `NOT_FOUND`; `--best-effort` skips missing targets and reports them in `skipped` |
+| Batch (`batch`) | Ambiguous prefixes | Always fail with `VALIDATION_ERROR`, even in best-effort mode |
+| Batch (`batch`) | Duplicates | Repeated targets (full id plus prefix) collapse and apply once; repeated tags collapse |
+| Batch (`batch`) | Empty input | An empty target list or empty tag set is a no-op that performs no write |
+| Batch (`batch`) | No effective change | Notes that already satisfy the request are listed in `unchanged`; their `updatedAt` is not bumped and nothing is written |
+| Batch (`batch`) | Clock skew | `updatedAt` never moves backwards: an older clock keeps the existing timestamp |
+| Batch (`batch`) | Limits | At most 500 targets per batch, at most `notes.maxTags` unique tags, and a tag addition that would exceed `notes.maxTags` fails the batch before writing |
+
+Backward-compatible defaults are preserved: `search <query>` still works without filters, `list` still accepts at most one `--tag`, tag order on note creation keeps the input order, and `sortByRecency` produces the same ordering as before. New tags added by `batch tag` are appended in sorted order after the note's existing tags.
 
 ## Configuration
 
@@ -242,6 +274,6 @@ npm test
 node --test tests/*.test.ts
 ```
 
-The suite covers utils, validators, the error hierarchy, boundary guards for config/notes/collection/query/service, configuration validation/merging/sanitization, the note model, hardened I/O (errno classification, result helpers, timeout/retry guards, path containment, bounded reads, atomic writes, config/store size limits and structured results) in `tests/io.test.ts`, the JSON file store, the notes service and end-to-end CLI behaviour (all CLI tests use temporary directories).
+The suite covers utils (including Unicode text helpers), validators, the error hierarchy, boundary guards for config/notes/collection/query/service, configuration validation/merging/sanitization, the note model, hardened I/O (errno classification, result helpers, timeout/retry guards, path containment, bounded reads, atomic writes, config/store size limits and structured results) in `tests/io.test.ts`, tagging/search/batch feature edge cases in `tests/features.test.ts`, the JSON file store, the notes service and end-to-end CLI behaviour (all CLI tests use temporary directories).
 
 See [`docs/architecture.md`](docs/architecture.md) for layering details and [CHANGELOG.md](CHANGELOG.md) for change history.
