@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- 2026-12-19: `npm test` now runs both `tests/*.test.ts` and `tests/unit/*.test.ts`; README documents the `tests/unit/`, `tests/fixtures/` and `tests/helpers/` layout.
 - 2026-12-19: Unicode-aware normalization: `normalizeTag` now trims, NFC-composes and lowercases tags so canonically equivalent spellings (`É` and `e\u0301`) deduplicate; `matchesQuery` normalizes both the query and the note text to NFC + lowercase. ASCII behavior is unchanged.
 - 2026-12-19: `sortByRecency` now delegates to `sortNotes(notes, 'recency')`, replacing `localeCompare` tie-breaking with deterministic UTF-16 code unit ordering; ordering is identical for ASCII ids and reproducible across locales.
 - 2026-12-19: Updated `README.md` and `docs/architecture.md` with the tagging, search/filtering and batch feature modules, CLI usage and explicit edge-case behavior.
