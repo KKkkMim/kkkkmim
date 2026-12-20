@@ -102,25 +102,32 @@ kkkkmim show <id-prefix>              # a unique id prefix is enough
 kkkkmim search release
 kkkkmim remove <id>
 
-# Filter by tag (tags are lowercased and de-duplicated)
-node src/cli/index.ts list --tag ops
+# JSON output for automation
+kkkkmim add --title "Deploy notes" --body "Check CI first" --tag ops --json
+kkkkmim list --json --limit 5
+kkkkmim show <id> --json
+kkkkmim search deploy --json
+
+# Tag filtering (tags are trimmed, NFC-composed, lowercased and de-duplicated)
+kkkkmim list --tag ops
 
 # Tag statistics
-node src/cli/index.ts tags --min-count 2
-node src/cli/index.ts tags --json
+kkkkmim tags --min-count 2
+kkkkmim tags --json
 
-# Tag-only and multi-tag search (any by default, --all-tags requires every tag)
-node src/cli/index.ts search --tag ops --tag work
-node src/cli/index.ts search --tag ops --tag work --all-tags --sort title
+# Tag-only and multi-tag search (any tag by default, --all-tags requires every tag)
+kkkkmim search --tag ops --tag work
+kkkkmim search --tag ops --tag work --all-tags --sort title
+kkkkmim search --tag ops --sort id --limit 10
 
 # Batch operations (strict by default; --best-effort skips missing ids)
-node src/cli/index.ts batch tag --tag reviewed <id1> <id2>
-node src/cli/index.ts batch untag --tag reviewed <id1> <id2>
-node src/cli/index.ts batch remove <id1> <id2> --best-effort
+kkkkmim batch tag --tag reviewed <id1> <id2>
+kkkkmim batch untag --tag reviewed <id1> <id2>
+kkkkmim batch remove <id1> <id2> --best-effort
 
 # Custom data directory and user config
-node src/cli/index.ts config --config ./my-config.json
-node src/cli/index.ts list --config ./my-config.json --data-dir ./notes-data
+kkkkmim config --config ./my-config.json
+kkkkmim list --config ./my-config.json --data-dir ./notes-data
 ```
 
 ## Project layout
