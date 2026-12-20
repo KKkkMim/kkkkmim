@@ -39,24 +39,29 @@ See [`docs/architecture.md`](docs/architecture.md) for the full layer breakdown,
 
 ## Requirements
 
-- Node.js `>= 22.18.0` (runs `.ts` files directly through native type stripping; no build step).
+- Node.js `>= 22.18.0` (runs `.ts` files directly through native type stripping; ESM and the built-in `node:test` runner only).
+- No install or build step is required — there are no runtime or dev dependencies.
 
-## Quick start
+## Setup
 
 ```bash
-# Run the CLI directly
-node src/cli/index.ts add --title "Release checklist" --body "Run the full test suite" --tag work --tag release
-node src/cli/index.ts list
-node src/cli/index.ts search release
-node src/cli/index.ts show <id-prefix>  # a unique id prefix is enough
-node src/cli/index.ts remove <id>
+# 1. Verify Node.js (22.18.0 or newer)
+node --version
 
-# Or expose the `kkkkmim` binary declared in package.json "bin"
+# 2. From the repository root, run the CLI directly
+node src/cli/index.ts --version
+
+# 3. Optional: expose the `kkkkmim` binary declared in package.json "bin"
 npm link
-kkkkmim list
+kkkkmim --version
+
+# 4. Optional: run the full test suite with coverage gates
+npm test
 ```
 
-By default notes are stored in `~/.kkkkmim/notes.json`. Override the location for a single run with `--data-dir <path>`.
+Notes are stored in `<home>/<config.storage.directory>/<config.storage.fileName>` — by default `~/.kkkkmim/notes.json`. Override the location for a single run with `--data-dir <path>`, and point at a partial user configuration with `--config <path>`.
+
+## Usage
 
 ## Commands
 
