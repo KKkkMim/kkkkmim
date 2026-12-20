@@ -1,20 +1,41 @@
-
 # kkkkmim
 
-Personal developer notes CLI and sandbox, organized as a dependency-light Node.js (TypeScript, ESM) project.
+Personal developer notes CLI and sandbox — a dependency-light Node.js (TypeScript, ESM) project that stores notes in a single JSON file and is organized as a testable, layered architecture.
 
-## Features
+- Zero runtime dependencies; runs `.ts` sources directly through Node.js native type stripping (no build step).
+- Strict validation at every boundary with a typed error model and predictable exit codes.
+- Hardened I/O: bounded reads, atomic writes with `fsync`, path containment, timeout/retry guards and structured `Result` APIs.
+- Tagging, Unicode-aware full-text search, tag statistics and atomic batch operations.
 
-- Create, list, show, search and remove notes from a single JSON file.
-- Strict validation for titles, bodies, tags, ids and timestamps.
-- Tag filtering, id-prefix matching and case-insensitive, Unicode-aware full-text search.
-- Tag statistics (`tags`) and multi-tag filters (`any` / `--all-tags`).
-- Structured search/filtering with `--sort recency|title|id`, tag-only queries and deterministic ordering.
+## Highlights
+
+- Create, list, show, search, tag and remove notes from a single JSON file.
+- Strict validation for titles, bodies, tags, ids and timestamps; unknown keys are rejected.
+- Tag filtering (`--tag`), id-prefix matching and case-insensitive, NFC-normalized full-text search.
+- Tag statistics (`tags`) and multi-tag filters (`--all-tags` to require every tag).
+- Structured search/filtering with `--sort recency|title|id` and deterministic, locale-independent ordering.
 - Batch operations (`batch remove|tag|untag`) with atomic `strict` (default) or `--best-effort` execution.
 - Layered configuration: bundled defaults in `config/default.json`, optional partial user overrides via `--config`.
-- Machine-readable `--json` output for every query command.
-- Typed error model with predictable exit codes.
-- Hardened I/O boundary: errno-to-domain error mapping, size-bounded reads, atomic writes with `fsync`, path containment checks, per-operation timeouts with bounded retries, and structured `Result` APIs (`loadConfigResult`, `readAllResult`, `writeAllResult`).
+- Machine-readable JSON output (`--json`) and a `config` command that prints the resolved configuration.
+- Typed error model (`AppError` hierarchy) mapped to stable exit codes.
+- Hardened I/O boundary: errno-to-domain error mapping, size-bounded reads, atomic writes with `fsync`, path containment checks, per-operation timeouts with bounded retries, and structured `Result` APIs (`loadConfigResult`, `readAllResult`, `writeAllResult`, `atomicWriteFileResult`).
+
+## Architecture overview
+
+```text
+src/cli  ──▶ src/io ──▶ src/core ──▶ src/utils
+   │                       ▲
+   └───────────────────────┘
+```
+
+- **`src/cli/`** — thin executable and presentation layer: argument parsing (`args.ts`), command handlers (`commands.ts`), dependency composition (`context.ts`), rendering (`render.ts`, `io.ts`, `help.ts`), exit-code mapping (`main.ts`, `constants.ts`) and the executable stub (`index.ts`).
+- **`src/io/`** — adapters around the outside world: configuration loading (`config.ts`), the atomic JSON store (`file-store.ts`), atomic writes (`atomic.ts`), bounded reads (`read.ts`), lexical path containment (`paths.ts`), timeout/retry guards (`runtime.ts`), errno mapping (`errors.ts`) and `Result` helpers (`result.ts`).
+- **`src/core/`** — domain model and use cases: error hierarchy (`errors.ts`), boundary validators (`validators.ts`), configuration validation (`config.ts`), constants (`constants.ts`), pure models (`models/`), note normalization/validation (`note.ts`), immutable collection helpers (`note-collection.ts`), query helpers (`note-query.ts`), tag/search/batch features (`features/`) and `NotesService` orchestration (`notes-service.ts`). The `NoteStore` port lives in `store.ts`.
+- **`src/utils/`** — small side-effect-free primitives: validation, ids, dates, paths, Unicode text helpers and back-compatible error re-exports.
+
+The dependency direction is `cli → io → core → utils` and `cli → core`; `core` never imports from `cli` or `io`. Every boundary validates its input and fails with a typed error carrying a stable code and structured details.
+
+See [`docs/architecture.md`](docs/architecture.md) for the full layer breakdown, request lifecycle and validation boundary table.
 
 ## Requirements
 
