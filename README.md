@@ -267,14 +267,111 @@ npm run test:integration            # tests/integration/*.test.ts
 npm run test:cli                    # tests/cli/*.test.ts
 npm run test:coverage               # explicit coverage run (same as `npm test`)
 node scripts/test.mjs --no-coverage # skip coverage gates for a faster local run
+node scripts/test.mjs --root        # only tests/*.test.ts
+node scripts/test.mjs --help        # runner usage
 ```
 
-`scripts/test.mjs` is a dependency-free runner over `node --test`. By default it runs the root suites (`tests/*.test.ts`) plus `tests/unit/`, `tests/integration/` and `tests/cli/`, and enforces the thresholds in [`config/coverage.json`](config/coverage.json): lines 95%, functions 95% and branches 90% over `src/**/*.ts` (excluding the `src/cli/index.ts` executable stub, which is exercised in child processes). A threshold miss makes the runner exit non-zero. Use `--root`, `--unit`, `--integration`, `--cli` or `--all` to narrow or select suites; invalid coverage configuration aborts the run.
+`scripts/test.mjs` is a dependency-free runner over `node --test`. By default it runs the root suites (`tests/*.test.ts`) plus `tests/unit/`, `tests/integration/` and `tests/cli/`, and enforces the thresholds in [`config/coverage.json`](config/coverage.json): lines 95%, functions 95% and branches 90% over `src/**/*.ts` (excluding the `src/cli/index.ts` executable stub, which is exercised in child processes). A threshold miss makes the runner exit non-zero. Use `--root`, `--unit`, `--integration`, `--cli` or `--all` to narrow or select suites; invalid coverage configuration aborts the run with exit code 1 and unknown runner flags exit with code 2.
 
-- `tests/unit/`: focused suites for validators and primitive guards (`validators.test.ts`, `utils.test.ts`), errors and `Result` helpers (`errors.test.ts`, `io-errors.test.ts`, `result.test.ts`), note models/queries (`note.test.ts`, `note-query.test.ts`), feature modules (`features-tags.test.ts`, `features-search.test.ts`, `features-batch.test.ts`), `NotesService` orchestration (`notes-service.test.ts`) and the test runner itself (`test-runner.test.ts`).
-- `tests/integration/`: `config-boundaries.test.ts` loads real override files against `config/default.json` and covers missing/malformed/oversized/invalid-schema inputs and I/O option bounds; `io-boundaries.test.ts` drives `FileNoteStore` and `NotesService` over temporary directories, covering persistence round-trips, nested directory creation, corrupt/invalid/oversized documents, path containment, failed writes that preserve existing content and no-op failure paths.
-- `tests/cli/`: `contract.test.ts` asserts exit codes, stdout/stderr separation, error formatting, JSON shapes, flag/alias/`--` handling and help/version short-circuiting in-process; `invocation.test.ts` spawns `src/cli/index.ts` as a real child process to verify the executable entry point, relative `--data-dir`/`--config` resolution and process exit codes.
+- `tests/*.test.ts` — root suites for argument parsing, configuration, errors, validators, models, note logic, queries, features, the file store, IO helpers, the service and CLI `main()` flows.
+- `tests/unit/` — focused suites for validators and primitive guards (`validators.test.ts`, `utils.test.ts`), errors and `Result` helpers (`errors.test.ts`, `io-errors.test.ts`, `result.test.ts`), note models/queries (`note.test.ts`, `note-query.test.ts`), feature modules (`features-tags.test.ts`, `features-search.test.ts`, `features-batch.test.ts`), `NotesService` orchestration (`notes-service.test.ts`) and the test runner itself (`test-runner.test.ts`).
+- `tests/integration/` — `config-boundaries.test.ts` loads real override files against `config/default.json` and covers missing/malformed/oversized/invalid-schema inputs and I/O option bounds; `io-boundaries.test.ts` drives `FileNoteStore` and `NotesService` over temporary directories, covering persistence round-trips, nested directory creation, corrupt/invalid/oversized documents, path containment, failed writes that preserve existing content and no-op failure paths.
+- `tests/cli/` — `contract.test.ts` asserts exit codes, stdout/stderr separation, error formatting, JSON shapes, flag/alias/`--` handling and help/version short-circuiting in-process; `invocation.test.ts` spawns `src/cli/index.ts` as a real child process to verify the executable entry point, relative `--data-dir`/`--config` resolution and process exit codes.
 
 Shared setup lives in `tests/fixtures.ts` (`makeConfig`, `makeNote`, `MemoryStore`, `createTestService`, `captureIo`), `tests/fixtures/sample-notes.ts` (shared sample notes) and `tests/helpers/index.ts` (coded-error assertions, fixed clocks, id-sequence generators).
 
-See [`docs/architecture.md`](docs/architecture.md) for layering details and [CHANGELOG.md](CHANGELOG.md) for change history.
+See [`docs/testing.md`](docs/testing.md) for a detailed testing guide, including runner flags, coverage gates, fixtures and recipes for new tests.
+
+## Extending the sandbox
+
+Pure logic belongs in `src/core/` (models, validators, feature modules), filesystem concerns in `src/io/` (behind timeout/retry guards and path containment), and only parsing/composition/rendering in `src/cli/`.
+
+Common recipes:
+
+- **New command**: extend `CommandName` and option parsing in `src/cli/args.ts`, add help text in `src/cli/help.ts`, validate options and call the service in `src/cli/commands.ts`, render output in `src/cli/render.ts`.
+- **New feature/query rule**: add pure functions under `src/core/features/` with explicit edge cases, expose them through `NotesService`, and wire CLI flags in `commands.ts`.
+- **New configuration field**: add it to `config/default.json`, the model in `src/core/models/config.ts`, and `SECTION_KEYS` / `validateConfig` in `src/core/config.ts`.
+- **New storage backend**: implement the `NoteStore` port (`readAll`, `writeAll`, `describe`) under `src/io/`, reusing `read.ts`, `atomic.ts`, `paths.ts`, `runtime.ts`, `result.ts` and the error mappers, then wire it in `src/cli/context.ts`.
+- **New validation rule or error code**: extend `src/core/errors.ts` and `src/core/validators.ts`, and cover it with unit and boundary tests.
+
+Every change should update tests, [`README.md`](README.md) and [`CHANGELOG.md`](CHANGELOG.md).
+
+See [`docs/extending.md`](docs/extending.md) for step-by-step extension recipes and checklists.
+
+## Project layout
+
+```text
+.
+├── config/
+│   ├── coverage.json         # test coverage include/exclude patterns and thresholds
+│   └── default.json          # bundled default configuration (single source of defaults)
+├── docs/
+│   ├── architecture.md       # layering, request lifecycle, validation boundaries
+│   ├── extending.md          # focused guides for extending the sandbox
+│   └── testing.md            # test layout, runner flags, coverage gates, fixtures
+├── scripts/
+│   └── test.mjs              # dependency-free suite runner with coverage gates
+├── src/
+│   ├── core/                 # domain logic; no CLI or filesystem concerns
+│   │   ├── constants.ts      # shared constants (limits, bounds, versions)
+│   │   ├── config.ts         # validateConfig, sanitizeConfig, mergeConfig, freezeConfig
+│   │   ├── errors.ts         # AppError hierarchy, error codes, toAppError/serializeError
+│   │   ├── validators.ts     # reusable boundary guards (objects, strings, ranges, ids, keys)
+│   │   ├── models/           # pure type definitions and projections
+│   │   │   ├── config.ts     # AppConfig types, toNotesSettings
+│   │   │   ├── note.ts       # Note/NoteSummary types, DEFAULT_NOTE_LIMITS
+│   │   │   ├── features.ts   # TagStat, filter criteria, batch result types and mode constants
+│   │   │   └── index.ts      # barrel exporting all models
+│   │   ├── features/         # tagging, search/filtering and batch features
+│   │   │   ├── tags.ts       # tag filter normalization, any/all filtering, tag statistics
+│   │   │   ├── search.ts     # criteria normalization, filterNotes, deterministic sorting
+│   │   │   ├── batch.ts      # batch remove/tag/untag with strict/best-effort modes
+│   │   │   └── index.ts      # barrel exporting feature APIs and types
+│   │   ├── note.ts           # field normalization, note construction, validation
+│   │   ├── note-collection.ts# immutable collection helpers (append, remove, ids)
+│   │   ├── note-query.ts     # resolveNote, sorting, filtering, search, summaries
+│   │   ├── notes-service.ts  # use cases: add, list, get, search, filter, listTags, batch*
+│   │   └── store.ts          # NoteStore port implemented by io adapters
+│   ├── io/                   # adapters around the outside world
+│   │   ├── atomic.ts         # atomic writes (temp file + fsync + rename) and *Result wrapper
+│   │   ├── config.ts         # bounded loading of bundled + user configuration (+ *Result variants)
+│   │   ├── errors.ts         # errno classification, hints, StorageError/ConfigError mapping
+│   │   ├── file-store.ts     # atomic JSON NoteStore with size limits, rootDir and *Result methods
+│   │   ├── paths.ts          # lexical path safety checks and rootDir containment
+│   │   ├── read.ts           # bounded UTF-8 reader with structured outcomes
+│   │   ├── result.ts         # Result<T, E> helpers used by structured IO APIs
+│   │   └── runtime.ts        # timeout/retry guards and IO option normalization
+│   ├── cli/                  # thin entry point and presentation
+│   │   ├── index.ts          # executable entry (`#!/usr/bin/env node`)
+│   │   ├── main.ts           # argument dispatch + exit code mapping
+│   │   ├── context.ts        # composition: config, data dir, store, service
+│   │   ├── constants.ts      # process exit codes
+│   │   ├── args.ts           # pure argument parser and payload-option guard
+│   │   ├── commands.ts       # command handlers over NotesService
+│   │   ├── help.ts           # help text
+│   │   ├── render.ts         # text/JSON rendering
+│   │   ├── io.ts             # stdout/stderr abstraction
+│   │   └── version.ts        # app name and version constants
+│   └── utils/                # reusable primitives (no CLI/IO imports)
+│       ├── dates.ts          # ISO timestamp validation, requirements and formatting
+│       ├── errors.ts         # back-compat re-exports of the core error helpers
+│       ├── ids.ts            # id generation, validation, prefix bounds
+│       ├── paths.ts          # plain file name and safe relative path predicates
+│       ├── text.ts           # Unicode NFC normalization and deterministic string ordering
+│       └── validate.ts       # primitive string/integer/array guards
+└── tests/                    # node:test suites + shared fixtures/helpers
+    ├── *.test.ts             # root suites (args, config, boundaries, CLI, features, IO, store)
+    ├── fixtures.ts           # config/note builders, MemoryStore, createTestService, IO capture
+    ├── fixtures/             # shared sample note data
+    ├── helpers/              # coded-error assertions, fixed clocks, id sequence generators
+    ├── integration/          # temp-dir config, file-store and service boundary suites
+    ├── cli/                  # CLI contract and child-process invocation suites
+    └── unit/                 # focused unit suites for core logic, IO helpers and the test runner
+```
+
+## Documentation
+
+- [`docs/architecture.md`](docs/architecture.md) — goals, layers, dependency direction, request lifecycle, validation boundaries and persistence format.
+- [`docs/testing.md`](docs/testing.md) — test suites, runner flags, coverage gates, fixtures and how to add tests.
+- [`docs/extending.md`](docs/extending.md) — extension recipes for commands, features, config fields, validation rules and storage backends.
+- [`CHANGELOG.md`](CHANGELOG.md) — versioned change history following Keep a Changelog and Semantic Versioning.
