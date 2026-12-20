@@ -287,7 +287,7 @@ npm run test:coverage               # alias for `npm test` (explicit coverage ru
 node scripts/test.mjs --no-coverage # skip coverage gates for a faster local run
 ```
 
-`tests/unit/` contains focused suites for core logic:
+`scripts/test.mjs` is a dependency-free runner over `node --test`. By default it runs the root suites (`tests/*.test.ts`) plus `tests/unit/`, `tests/integration/` and `tests/cli/`, and enforces the thresholds in [`config/coverage.json`](config/coverage.json): lines 95%, functions 95% and branches 90% over `src/**/*.ts` (excluding the `src/cli/index.ts` executable stub, which is exercised in child processes). A threshold miss makes the runner exit non-zero. Use `--root`, `--unit`, `--integration`, `--cli` or `--all` to narrow or select suites; invalid coverage configuration aborts the run.
 
 - `validators.test.ts`, `utils.test.ts` — boundary validators, primitive guards, IDs, ISO dates and Unicode/ordering text helpers.
 - `errors.test.ts`, `io-errors.test.ts`, `result.test.ts` — error hierarchy/serialization, errno classification and `Result<T, E>` helpers.
