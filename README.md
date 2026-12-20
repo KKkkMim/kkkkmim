@@ -220,7 +220,9 @@ Notes are persisted atomically as a versioned JSON document:
 | `2` | Usage error (`USAGE_ERROR`): unknown command/option, missing or invalid option value, unsupported option for a command |
 | `1` | Any other failure: `VALIDATION_ERROR`, `NOT_FOUND`, `STORAGE_ERROR`, `CONFIG_ERROR`, unexpected errors |
 
-Errors are printed to stderr as `<CODE>: <message>`. Notes are addressed by full id or by a unique id prefix; ambiguous prefixes fail with `VALIDATION_ERROR` listing the matching ids.
+Errors are written to stderr as `<CODE>: <message>`; usage errors include a hint for the correct invocation. Notes are addressed by full id or by a unique id prefix — ambiguous prefixes fail with `VALIDATION_ERROR` listing the matching ids. Unexpected internal failures are contained and reported as `UNEXPECTED_ERROR` with exit code `1`.
+
+### Typed errors
 
 All expected failures derive from `AppError` (`ValidationError`, `NotFoundError`, `StorageError`, `ConfigError`, `UsageError`). Each instance carries:
 
@@ -229,9 +231,32 @@ All expected failures derive from `AppError` (`ValidationError`, `NotFoundError`
 - an optional `cause` when a lower-level error is wrapped by `toAppError`;
 - `toJSON()` / `serializeError()` for JSON-safe diagnostics without stack traces.
 
-Boundary guards live in `src/core/validators.ts` (`requireObject`, `requirePresent`, `requireBoundedString`, `requireText`, `requireChoice`, `requireIntegerInRange`, `requireLimit`, `requireFunction`, `requireArray`, `requireIdentifier`, `requirePrefix`, `rejectUnknownKeys`). Note input, stored notes, collection/query helpers and `NotesService` validate their inputs before doing any work or touching storage, so invalid requests fail fast with an actionable `ValidationError`. Note records and input objects reject unknown keys to catch typos early.
+Boundary guards live in `src/core/validators.ts` (`requireObject`, `requirePresent`, `requireBoundedString`, `requireNonEmptyString`, `requireText`, `requireChoice`, `requireIntegerInRange`, `requireLimit`, `requireFunction`, `requireArray`, `requireIdentifier`, `requirePrefix`, `findUnknownKeys`, `rejectUnknownKeys`, `hasDefinedKey`). Note input, stored notes, collection/query helpers and `NotesService` validate their inputs before doing any work or touching storage, so invalid requests fail fast with an actionable `ValidationError`. Note records and input objects reject unknown keys to catch typos early.
 
 I/O failures are mapped in `src/io/errors.ts` (`classifyIoError`, `createStorageError`, `createConfigError`, `IoTimeoutError`) and carry structured details: `operation` (`read`, `parse`, `write`, `mkdir`, `rename`, `stat`, ...), `filePath`, `kind` (`not-found`, `permission`, `busy`, `no-space`, `is-directory`, `not-directory`, `invalid-path`, `invalid-options`, `invalid-data`, `too-large`, `timeout`, `aborted`, `unknown`), `code` (errno or synthetic code such as `EFBIG`), `retryable` and an actionable `hint` when known. `src/io/result.ts` provides `Result<T, E>`, `ok`, `err`, `isOk`, `isErr`, `mapResult`, `mapError`, `unwrapOr`, `unwrapResult`, `getResultError` and `tryResult` for the `*Result` IO APIs. Path containment is enforced by `src/io/paths.ts` (`isPathWithinBase`, `resolveWithinBase`, `requireFilePath`, `resolveFilePath`); the checks are lexical, so symlinks pointing outside a base directory are not detected.
+
+### Feature edge cases
+
+| Feature | Edge case | Behavior |
+| --- | --- | --- |
+| Tag normalization | Case and Unicode form | Tags are trimmed, NFC-composed and lowercased; `É` and `e\u0301` collapse to `é` |
+| Tag filters | Duplicates | Repeated filters collapse; the canonical filter set is sorted, so input order does not matter |
+| Tag filters | Empty set | A request with no tags matches **no** notes (never "match everything"); the CLI rejects an empty tag list with `USAGE_ERROR` |
+| Tag filters | Combination | `any` by default; `--all-tags` requires every filter tag |
+| Tag stats (`tags`) | Blank tags | Ignored; each tag counts at most once per note |
+| Tag stats (`tags`) | Ordering | Count descending, then tag ascending (UTF-16 code unit order, independent of host locale) |
+| Search | Empty query | A query with no `--tag` filter fails (`USAGE_ERROR` in the CLI, `VALIDATION_ERROR` in the service); a blank query with filters is treated as absent |
+| Search | Unicode | Queries and note text are compared after NFC composition and lowercasing |
+| Search | Ordering | `--sort recency` (default), `title` or `id`; ties fall back to recency and then id |
+| Batch (`batch`) | Missing targets | `strict` (default) fails before any write with `NOT_FOUND`; `--best-effort` skips missing targets and reports them in `skipped` |
+| Batch (`batch`) | Ambiguous prefixes | Always fail with `VALIDATION_ERROR`, even in best-effort mode |
+| Batch (`batch`) | Duplicates | Repeated targets (full id plus prefix) collapse and apply once; repeated tags collapse |
+| Batch (`batch`) | Empty input | An empty target list or empty tag set is a no-op that performs no write |
+| Batch (`batch`) | No effective change | Notes that already satisfy the request are listed in `unchanged`; their `updatedAt` is not bumped and nothing is written |
+| Batch (`batch`) | Clock skew | `updatedAt` never moves backwards: an older clock keeps the existing timestamp |
+| Batch (`batch`) | Limits | At most 500 targets per batch, at most `notes.maxTags` unique tags, and a tag addition that would exceed `notes.maxTags` fails the batch before writing |
+
+Backward-compatible defaults are preserved: `search <query>` still works without filters, `list` still accepts at most one `--tag`, tag order on note creation keeps the input order, and `sortByRecency` produces the same ordering as before. New tags added by `batch tag` are appended in sorted order after the note's existing tags.
 
 ## Testing
 
@@ -240,7 +265,7 @@ npm test                            # all suites, coverage thresholds enforced
 npm run test:unit                   # tests/unit/*.test.ts
 npm run test:integration            # tests/integration/*.test.ts
 npm run test:cli                    # tests/cli/*.test.ts
-npm run test:coverage               # alias for `npm test` (explicit coverage run)
+npm run test:coverage               # explicit coverage run (same as `npm test`)
 node scripts/test.mjs --no-coverage # skip coverage gates for a faster local run
 ```
 
