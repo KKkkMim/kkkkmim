@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.1.0] - 2026-12-20
+
 ### Added
 
+- 2026-12-20: Documentation set: rewritten `README.md` (architecture overview, setup, usage examples, configuration, error behavior, testing and extension pointers), new focused guides `docs/testing.md` (suite layout, runner flags, coverage gates, fixtures, test recipes) and `docs/extending.md` (step-by-step extension recipes and checklists), and a refreshed `docs/architecture.md` with links to both guides.
 - 2026-12-20: Coverage gate configuration `config/coverage.json` (include `src/**/*.ts`, exclude `src/cli/index.ts`, thresholds lines 95%, functions 95%, branches 90%).
 - 2026-12-20: Dependency-free test runner `scripts/test.mjs` with `--root`/`--unit`/`--integration`/`--cli`/`--all` selection, `--coverage`/`--no-coverage` toggles, validated coverage config loading and exit-code propagation from `node --test --experimental-test-coverage`; npm scripts `test`, `test:unit`, `test:integration`, `test:cli` and `test:coverage` wire it in.
 - 2026-12-20: Integration suites under `tests/integration/`: `config-boundaries.test.ts` (real override files, default merge, frozen snapshots, missing/malformed/oversized/invalid-schema configs, invalid paths and I/O options) and `io-boundaries.test.ts` (`FileNoteStore` + `NotesService` over temp directories, persistence round-trips, nested directory creation, corrupt/duplicate/oversized documents, path containment, failed writes preserving content and no-op failure paths).
@@ -48,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- 2026-12-20: `CHANGELOG.md` reorganized into versioned sections (`[Unreleased]` and `[0.1.0]`) with `Added` / `Changed` grouping and reverse-chronological entries.
 - 2026-12-20: `npm test` now delegates to `node scripts/test.mjs`, running root, unit, integration and CLI suites together with the coverage gates from `config/coverage.json`; README documents the runner flags, suite layout and coverage thresholds.
 - 2026-12-19: `npm test` now runs both `tests/*.test.ts` and `tests/unit/*.test.ts`; README documents the `tests/unit/`, `tests/fixtures/` and `tests/helpers/` layout.
 - 2026-12-19: Unicode-aware normalization: `normalizeTag` now trims, NFC-composes and lowercases tags so canonically equivalent spellings (`É` and `e\u0301`) deduplicate; `matchesQuery` normalizes both the query and the note text to NFC + lowercase. ASCII behavior is unchanged.

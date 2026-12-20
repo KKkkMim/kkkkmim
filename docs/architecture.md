@@ -93,7 +93,9 @@ Writes go to `<file>.<pid>.<random>.tmp` in the target directory, are synced wit
 
 ## Testing strategy
 
-Tests use the built-in `node:test` runner with `node:assert/strict`:
+Tests use the built-in `node:test` runner with `node:assert/strict`. `npm test` delegates to `scripts/test.mjs`, which runs every suite directory and enforces the coverage gates in `config/coverage.json` over `src/**/*.ts` (excluding the `src/cli/index.ts` executable stub).
+
+Root suites (`tests/*.test.ts`):
 
 - `tests/utils.test.ts`: validation guards, id generation, date handling.
 - `tests/validators.test.ts`: boundary validators (`requirePresent`, `requireBoundedString`, `requireChoice`, `requireIntegerInRange`, `requireLimit`, `requireFunction`, `requireArray`, `requireIdentifier`, `requirePrefix`, `findUnknownKeys`/`rejectUnknownKeys`, `hasDefinedKey`).
@@ -107,6 +109,7 @@ Tests use the built-in `node:test` runner with `node:assert/strict`:
 - `tests/models.test.ts`: model defaults and constants agree with `config/default.json`, `toNotesSettings`, service settings, store document encode/decode and format-version round-trip.
 - `tests/file-store.test.ts`: round-trips, overwrite semantics, corruption and invalid-note handling in temporary directories.
 - `tests/notes-service.test.ts`: use cases over an in-memory `NoteStore`, sorting/limits, id resolution, collision retries.
+- `tests/features.test.ts`: tag statistics/filtering, Unicode input, empty sets, duplicates, deterministic ordering, batch behavior and service integration.
 - `tests/args.test.ts`: pure parser behaviour.
 - `tests/cli.test.ts`: end-to-end `main()` invocations with captured IO and temporary data/home directories.
 
