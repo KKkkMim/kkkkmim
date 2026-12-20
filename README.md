@@ -98,9 +98,12 @@ node src/cli/index.ts list --config ./my-config.json --data-dir ./notes-data
 ```text
 .
 ├── config/
+│   ├── coverage.json         # test coverage include/exclude patterns and thresholds
 │   └── default.json          # bundled default configuration (single source of defaults)
 ├── docs/
 │   └── architecture.md       # layering, data flow, extension guide
+├── scripts/
+│   └── test.mjs              # dependency-free suite runner with coverage gates
 ├── src/
 │   ├── core/                 # domain logic; no CLI or filesystem concerns
 │   │   ├── constants.ts      # shared constants (limits, bounds, versions)
