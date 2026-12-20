@@ -130,105 +130,18 @@ kkkkmim config --config ./my-config.json
 kkkkmim list --config ./my-config.json --data-dir ./notes-data
 ```
 
-## Project layout
+When running without `npm link`, replace `kkkkmim` with `node src/cli/index.ts`.
 
-```text
-.
-├── config/
-│   ├── coverage.json         # test coverage include/exclude patterns and thresholds
-│   └── default.json          # bundled default configuration (single source of defaults)
-├── docs/
-│   └── architecture.md       # layering, data flow, extension guide
-├── scripts/
-│   └── test.mjs              # dependency-free suite runner with coverage gates
-├── src/
-│   ├── core/                 # domain logic; no CLI or filesystem concerns
-│   │   ├── constants.ts      # shared constants (limits, bounds, versions)
-│   │   ├── config.ts         # validateConfig, sanitizeConfig, mergeConfig, freezeConfig
-│   │   ├── errors.ts         # AppError hierarchy, error codes, toAppError/serializeError
-│   │   ├── validators.ts     # reusable boundary guards (objects, strings, ranges, ids, keys)
-│   │   ├── models/           # pure type definitions and projections
-│   │   │   ├── config.ts     # AppConfig types, toNotesSettings
-│   │   │   ├── note.ts       # Note/NoteSummary types, DEFAULT_NOTE_LIMITS
-│   │   │   ├── features.ts   # TagStat, filter criteria, batch result types and mode constants
-│   │   │   └── index.ts      # barrel exporting all models
-│   │   ├── features/         # tagging, search/filtering and batch features
-│   │   │   ├── tags.ts       # tag filter normalization, any/all filtering, tag statistics
-│   │   │   ├── search.ts     # criteria normalization, filterNotes, deterministic sorting
-│   │   │   ├── batch.ts      # batch remove/tag/untag with strict/best-effort modes
-│   │   │   └── index.ts      # barrel exporting feature APIs and types
-│   │   ├── note.ts           # field normalization, note construction, validation
-│   │   ├── note-collection.ts# immutable collection helpers (append, remove, ids)
-│   │   ├── note-query.ts     # resolveNote, sorting, filtering, search, summaries
-│   │   ├── notes-service.ts  # use cases: add, list, get, search, filter, listTags, batch*
-│   │   └── store.ts          # NoteStore port implemented by io adapters
-│   ├── io/                   # adapters around the outside world
-│   │   ├── atomic.ts         # atomic writes (temp file + fsync + rename) and *Result wrapper
-│   │   ├── config.ts         # bounded loading of bundled + user configuration (+ *Result variants)
-│   │   ├── errors.ts         # errno classification, hints, StorageError/ConfigError mapping
-│   │   ├── file-store.ts     # atomic JSON NoteStore with size limits, rootDir and *Result methods
-│   │   ├── paths.ts          # lexical path safety checks and rootDir containment
-│   │   ├── read.ts           # bounded UTF-8 reader with structured outcomes
-│   │   ├── result.ts         # Result<T, E> helpers used by structured IO APIs
-│   │   └── runtime.ts        # timeout/retry guards and IO option normalization
-│   ├── cli/                  # thin entry point and presentation
-│   │   ├── index.ts          # executable entry (`#!/usr/bin/env node`)
-│   │   ├── main.ts           # argument dispatch + exit code mapping
-│   │   ├── context.ts        # composition: config, data dir, store, service
-│   │   ├── constants.ts      # process exit codes
-│   │   ├── args.ts           # pure argument parser and payload-option guard
-│   │   ├── commands.ts       # command handlers over NotesService
-│   │   ├── help.ts           # help text
-│   │   ├── render.ts         # text/JSON rendering
-│   │   ├── io.ts             # stdout/stderr abstraction
-│   │   └── version.ts        # app name and version constants
-│   └── utils/                # reusable primitives (no CLI/IO imports)
-│       ├── dates.ts          # ISO timestamp validation, requirements and formatting
-│       ├── errors.ts         # back-compat re-exports of the core error helpers
-│       ├── ids.ts            # id generation, validation, prefix bounds
-│       ├── paths.ts          # plain file name and safe relative path predicates
-│       ├── text.ts           # Unicode NFC normalization and deterministic string ordering
-│       └── validate.ts       # primitive string/integer/array guards
-└── tests/                    # node:test suites + shared fixtures/helpers
-    ├── *.test.ts             # root suites (args, config, boundaries, CLI, features, IO, store)
-    ├── fixtures.ts           # config/note builders, MemoryStore, createTestService, IO capture
-    ├── fixtures/             # shared sample note data
-    ├── helpers/              # coded-error assertions, fixed clocks, id sequence generators
-    ├── integration/          # temp-dir config, file-store and service boundary suites
-    ├── cli/                  # CLI contract and child-process invocation suites
-    └── unit/                 # focused unit suites for core logic, IO helpers and the test runner
-```
+### Output formats
 
-Dependency direction: `cli → core → utils` and `cli → io → core`. The `core` layer never imports from `cli` or `io`. `core/note.ts`, `core/config.ts` and `core/notes-service.ts` re-export the model types and helpers from their new modules (`core/models/`, `core/note-query.ts`) so existing imports stay stable.
-
-## Tagging, search and batch behavior
-
-The feature modules under `src/core/features/` define explicit edge-case behavior, exposed through `tags`, `search` and `batch`:
-
-| Feature | Edge case | Behavior |
-| --- | --- | --- |
-| Tag normalization | Case and Unicode form | Tags are trimmed, NFC-composed and lowercased; `É` and `e\u0301` collapse to `é` |
-| Tag filters | Duplicates | Repeated filters collapse; the canonical filter set is sorted, so input order does not matter |
-| Tag filters | Empty set | A request with no tags matches **no** notes (never "match everything"); the CLI rejects an empty tag list with `USAGE_ERROR` |
-| Tag filters | Combination | `any` by default; `--all-tags` requires every filter tag |
-| Tag stats (`tags`) | Blank tags | Ignored; each tag counts at most once per note |
-| Tag stats (`tags`) | Ordering | Count descending, then tag ascending (UTF-16 code unit order, independent of host locale) |
-| Search | Empty query | A query with no `--tag` filter fails (`USAGE_ERROR` in the CLI, `VALIDATION_ERROR` in the service); a blank query with filters is treated as absent |
-| Search | Unicode | Queries and note text are compared after NFC composition and lowercasing |
-| Search | Ordering | `--sort recency` (default), `title` or `id`; ties fall back to recency and then id |
-| Batch (`batch`) | Missing targets | `strict` (default) fails before any write with `NOT_FOUND`; `--best-effort` skips missing targets and reports them in `skipped` |
-| Batch (`batch`) | Ambiguous prefixes | Always fail with `VALIDATION_ERROR`, even in best-effort mode |
-| Batch (`batch`) | Duplicates | Repeated targets (full id plus prefix) collapse and apply once; repeated tags collapse |
-| Batch (`batch`) | Empty input | An empty target list or empty tag set is a no-op that performs no write |
-| Batch (`batch`) | No effective change | Notes that already satisfy the request are listed in `unchanged`; their `updatedAt` is not bumped and nothing is written |
-| Batch (`batch`) | Clock skew | `updatedAt` never moves backwards: an older clock keeps the existing timestamp |
-| Batch (`batch`) | Limits | At most 500 targets per batch, at most `notes.maxTags` unique tags, and a tag addition that would exceed `notes.maxTags` fails the batch before writing |
-
-Backward-compatible defaults are preserved: `search <query>` still works without filters, `list` still accepts at most one `--tag`, tag order on note creation keeps the input order, and `sortByRecency` produces the same ordering as before. New tags added by `batch tag` are appended in sorted order after the note's existing tags.
+- `config` always prints JSON.
+- `add`, `list`, `show`, `search`, `tags`, `batch` and `remove` print human-readable text by default and JSON when `--json` is supplied.
+- JSON output respects `output.prettyJson`; `output.dateFormat` (`iso`, `date`, `datetime`) controls timestamps in text output.
+- Results are written to stdout; errors are written to stderr.
 
 ## Configuration
 
-Defaults live in [`config/default.json`](config/default.json):
+Defaults live in [`config/default.json`](config/default.json), the single source of defaults:
 
 ```json
 {
@@ -248,11 +161,7 @@ Defaults live in [`config/default.json`](config/default.json):
 }
 ```
 
-User configuration files are partial: any subset of keys is merged over the defaults and the merged result is validated. Unknown keys, missing required values, prototype-polluting keys (`__proto__`, `constructor`, `prototype`), unsafe integers and out-of-range values are rejected with `CONFIG_ERROR`, and the message names the failing path (for example `config.notes.maxTags: is required (missing value)`).
-
-Loaded configurations are passed through `sanitizeConfig`, which validates, normalizes and deep-freezes the document so shared settings cannot be mutated accidentally. The bundled `config/default.json` is validated by the same schema, so defaults cannot drift from the validation rules.
-
-Configuration reads are bounded by default (`maxBytes: 262144`, `timeoutMs: 5000`, `retries: 2`, `retryDelayMs: 25`). Advanced callers can tune these via `loadConfig(path, { maxBytes, timeoutMs, retries, retryDelayMs })` or use `loadConfigResult` / `loadDefaultConfigResult`, which return `{ ok: true, value }` or `{ ok: false, error }` instead of throwing. Configuration paths must be non-empty, non-null-byte file paths without a trailing directory separator; a directory path is reported as `EISDIR`.
+User configuration files are partial: any subset of keys is merged over the defaults, and the merged result is validated as a whole. A typical override:
 
 ```json
 {
