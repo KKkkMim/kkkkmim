@@ -113,10 +113,27 @@ Root suites (`tests/*.test.ts`):
 - `tests/args.test.ts`: pure parser behaviour.
 - `tests/cli.test.ts`: end-to-end `main()` invocations with captured IO and temporary data/home directories.
 
+Focused suites:
+
+- `tests/unit/`: validators/primitives (`validators.test.ts`, `utils.test.ts`), errors and `Result` (`errors.test.ts`, `io-errors.test.ts`, `result.test.ts`), notes and queries (`note.test.ts`, `note-query.test.ts`), features (`features-tags.test.ts`, `features-search.test.ts`, `features-batch.test.ts`), `NotesService` (`notes-service.test.ts`) and the test runner (`test-runner.test.ts`).
+- `tests/integration/`: `config-boundaries.test.ts` and `io-boundaries.test.ts` exercise real files and temporary directories.
+- `tests/cli/`: `contract.test.ts` asserts the in-process CLI contract; `invocation.test.ts` spawns `src/cli/index.ts` as a child process.
+
+Shared test support lives in `tests/fixtures.ts`, `tests/fixtures/sample-notes.ts` and `tests/helpers/index.ts`. See [`docs/testing.md`](testing.md) for runner flags, coverage gates, fixtures and recipes for writing new tests.
+
 ## Extension guide
 
-- New use case: add a method to `NotesService` operating through `NoteStore`; compose pure helpers from `note.ts`, `note-collection.ts` and `note-query.ts` rather than adding logic to the service or CLI. Keep validation in `core`.
+See [`docs/extending.md`](extending.md) for step-by-step recipes covering commands, features, configuration fields, validation rules, error codes, storage backends and IO options. In short:
+
+- New use case: add a method to `NotesService` operating through `NoteStore`; compose pure helpers from `note.ts`, `note-collection.ts`, `note-query.ts` and `features/` rather than adding logic to the service or CLI. Keep validation in `core`.
 - New command: extend `CommandName` and `parseArgs` in `args.ts`, add help text in `help.ts`, add allowed options and a handler case in `commands.ts`, then document it in `README.md` and `CHANGELOG.md`.
 - New storage backend: implement `NoteStore` under `src/io/` and wire it in `cli/context.ts`.
 - New configuration field: add it to `config/default.json`, extend the model in `core/models/config.ts`, `SECTION_KEYS` and `validateConfig` (and `mergeConfig` automatically picks it up), then document the field.
 - New shared constant or bound: add it to `core/constants.ts` (or the relevant util module for primitive ids/dates/paths) and reference it from the model/config code rather than hard-coding literals.
+
+## Related documentation
+
+- [`README.md`](../README.md) — user-facing setup, commands, configuration, errors and testing.
+- [`docs/testing.md`](testing.md) — test layout, runner flags, coverage gates, fixtures and test recipes.
+- [`docs/extending.md`](extending.md) — extension recipes and checklists.
+- [`CHANGELOG.md`](../CHANGELOG.md) — versioned change history.
