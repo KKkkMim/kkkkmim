@@ -63,7 +63,7 @@ Notes are stored in `<home>/<config.storage.directory>/<config.storage.fileName>
 
 ## Usage
 
-## Commands
+### Commands
 
 | Command | Description | Key options |
 | --- | --- | --- |
@@ -75,10 +75,12 @@ Notes are stored in `<home>/<config.storage.directory>/<config.storage.fileName>
 | `batch <remove\|tag\|untag> <id...>` | Apply remove/tag/untag to several notes in one write | `-g, --tag <tag>` (repeatable, required for tag/untag), `--best-effort` |
 | `remove <id-or-prefix>` | Delete one note | |
 | `config` | Print the resolved configuration as JSON | |
-| `help [command]` | Show general or command help | |
-| `version` | Print the version | |
+| `help [command]` | Show general or command help | `-h, --help` |
+| `version` | Print the version | `-v, --version` |
 
-Global options:
+Command aliases: `ls` → `list`, `rm` → `remove`, `get` → `show`, `find` → `search`.
+
+### Global options
 
 | Option | Description |
 | --- | --- |
@@ -88,15 +90,17 @@ Global options:
 | `-h, --help` | Show help (also works per command, e.g. `add --help`) |
 | `-v, --version` | Print the version |
 
-Command aliases: `ls` → `list`, `rm` → `remove`, `get` → `show`, `find` → `search`.
+Options accept both `--flag value` and `--flag=value` forms; `--` ends option parsing so remaining tokens are treated as positionals.
 
 ### Examples
 
 ```bash
-# JSON output
-node src/cli/index.ts add --title "Deploy notes" --body "Check CI first" --tag ops --json
-node src/cli/index.ts list --json --limit 5
-node src/cli/index.ts search deploy --json
+# Create notes and inspect them
+kkkkmim add --title "Release checklist" --body "Run the full test suite" --tag work --tag release
+kkkkmim list
+kkkkmim show <id-prefix>              # a unique id prefix is enough
+kkkkmim search release
+kkkkmim remove <id>
 
 # Filter by tag (tags are lowercased and de-duplicated)
 node src/cli/index.ts list --tag ops
