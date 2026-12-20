@@ -279,8 +279,12 @@ I/O failures are mapped in `src/io/errors.ts` (`classifyIoError`, `createStorage
 ## Testing
 
 ```bash
-npm test                          # root suites (tests/*.test.ts) + unit suites
-node --test tests/unit/*.test.ts  # unit suites only
+npm test                            # all suites, coverage thresholds enforced
+npm run test:unit                   # tests/unit/*.test.ts
+npm run test:integration            # tests/integration/*.test.ts
+npm run test:cli                    # tests/cli/*.test.ts
+npm run test:coverage               # alias for `npm test` (explicit coverage run)
+node scripts/test.mjs --no-coverage # skip coverage gates for a faster local run
 ```
 
 `tests/unit/` contains focused suites for core logic:
