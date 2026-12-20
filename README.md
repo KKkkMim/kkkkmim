@@ -170,14 +170,22 @@ User configuration files are partial: any subset of keys is merged over the defa
 }
 ```
 
+Validation rules:
+
+- Unknown keys, missing values, prototype-polluting keys (`__proto__`, `constructor`, `prototype`), unsafe integers and out-of-range values are rejected with `CONFIG_ERROR`, naming the failing path (for example `config.notes.maxTags: is required (missing value)`).
+- Cross-field limits are enforced, e.g. `defaultListLimit <= maxListLimit`; `idLength` must be between 4 and 64.
 - `storage.fileName` must be a plain file name (no path separators).
 - `storage.directory` must be a safe relative path; it is resolved against the home directory unless `--data-dir` is given.
-- `notes.idPrefix` may contain letters and digits only; `idLength` must be between 4 and 64.
+- `notes.idPrefix` may contain letters and digits only.
 - `output.dateFormat` accepts `iso`, `date` (`YYYY-MM-DD`) or `datetime` (`YYYY-MM-DD HH:MM:SS UTC`).
 
-## Data format
+Loaded configurations are passed through `sanitizeConfig`, which validates, normalizes and deep-freezes the document so shared settings cannot be mutated accidentally. The bundled `config/default.json` is validated by the same schema, so defaults cannot drift from the validation rules.
 
-Notes are persisted atomically (write to a temporary file, then rename) as:
+Configuration reads are bounded by default (`maxBytes: 262144`, `timeoutMs: 5000`, `retries: 2`, `retryDelayMs: 25`). Advanced callers can tune these via `loadConfig(path, { maxBytes, timeoutMs, retries, retryDelayMs })` or use `loadConfigResult` / `loadDefaultConfigResult`, which return `{ ok: true, value }` or `{ ok: false, error }` instead of throwing. Configuration paths must be non-empty, non-null-byte file paths without a trailing directory separator; a directory path is reported as `EISDIR`.
+
+## Data format and persistence
+
+Notes are persisted atomically as a versioned JSON document:
 
 ```json
 {
