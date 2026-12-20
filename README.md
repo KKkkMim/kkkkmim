@@ -157,7 +157,9 @@ node src/cli/index.ts list --config ./my-config.json --data-dir ./notes-data
     ├── fixtures.ts           # config/note builders, MemoryStore, createTestService, IO capture
     ├── fixtures/             # shared sample note data
     ├── helpers/              # coded-error assertions, fixed clocks, id sequence generators
-    └── unit/                 # focused unit suites for core logic and IO helpers
+    ├── integration/          # temp-dir config, file-store and service boundary suites
+    ├── cli/                  # CLI contract and child-process invocation suites
+    └── unit/                 # focused unit suites for core logic, IO helpers and the test runner
 ```
 
 Dependency direction: `cli → core → utils` and `cli → io → core`. The `core` layer never imports from `cli` or `io`. `core/note.ts`, `core/config.ts` and `core/notes-service.ts` re-export the model types and helpers from their new modules (`core/models/`, `core/note-query.ts`) so existing imports stay stable.
