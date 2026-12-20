@@ -153,6 +153,7 @@ node src/cli/index.ts list --config ./my-config.json --data-dir ./notes-data
 │       ├── text.ts           # Unicode NFC normalization and deterministic string ordering
 │       └── validate.ts       # primitive string/integer/array guards
 └── tests/                    # node:test suites + shared fixtures/helpers
+    ├── *.test.ts             # root suites (args, config, boundaries, CLI, features, IO, store)
     ├── fixtures.ts           # config/note builders, MemoryStore, createTestService, IO capture
     ├── fixtures/             # shared sample note data
     ├── helpers/              # coded-error assertions, fixed clocks, id sequence generators
