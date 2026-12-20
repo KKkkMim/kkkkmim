@@ -203,18 +203,21 @@ Notes are persisted atomically as a versioned JSON document:
 }
 ```
 
-A missing file is treated as an empty note list. Invalid JSON, an unsupported format version, invalid records or duplicate ids are reported as `STORAGE_ERROR` and never silently overwritten.
+- A missing file is treated as an empty note list.
+- Invalid JSON, an unsupported format version, invalid records or duplicate ids are reported as `STORAGE_ERROR` and never silently overwritten or coerced.
+- Writes validate and encode notes before touching the filesystem, create parent directories, write `<file>.<pid>.<random>.tmp` with exclusive creation, optionally `fsync`, then rename over the destination. Any failure removes the temporary file, leaves the previous file intact and is mapped to `StorageError`.
+- Reads are bounded by `maxBytes` (default 32 MiB); reads and writes are wrapped in per-attempt timeouts with bounded retries for transient errors (`EBUSY`, `EAGAIN`, `ETXTBSY`, `EMFILE`, `ENFILE`, `EPERM`, `EACCES`).
+- `FileNoteStore` accepts `{ timeoutMs, retries, retryDelayMs, maxBytes, rootDir }`. Relative paths resolve against `rootDir`; `..` escapes and absolute paths outside it are rejected with `VALIDATION_ERROR`. The CLI wires `rootDir` to the resolved data directory as defense-in-depth.
+- `readAllResult()` / `writeAllResult()` return structured `{ ok, value | error }` results; `readAll()` / `writeAll()` unwrap them and throw the stored error.
 
-Write pipeline: `FileNoteStore` validates and encodes the notes before touching the filesystem, creates parent directories, writes `<file>.<pid>.<random>.tmp` with exclusive creation, optionally calls `fsync`, then renames the temp file over the destination. Any failure removes the temporary file, leaves the previous file intact and is mapped to `StorageError`. Reads are bounded by `maxBytes` (default 32 MiB) and both reads and writes are wrapped in per-attempt timeouts with bounded retries for transient errors (`EBUSY`, `EAGAIN`, `EPERM`, `EACCES`, ...).
+## Error behavior
 
-`FileNoteStore` accepts a third `options` argument: `{ timeoutMs, retries, retryDelayMs, maxBytes, rootDir }`. When `rootDir` is set, the resolved file path must stay inside it (relative paths resolve against `rootDir`; `..` escapes and absolute paths outside are rejected with `VALIDATION_ERROR`). The CLI wires `rootDir` to the resolved data directory as defense-in-depth. `readAllResult()` and `writeAllResult()` return structured `{ ok, value | error }` results; `readAll()` / `writeAll()` unwrap them and throw the stored error.
-
-## Error handling and exit codes
+### Exit codes
 
 | Exit code | Meaning |
 | --- | --- |
 | `0` | Success |
-| `2` | Usage error (`USAGE_ERROR`): bad command, unknown option, missing/invalid option value |
+| `2` | Usage error (`USAGE_ERROR`): unknown command/option, missing or invalid option value, unsupported option for a command |
 | `1` | Any other failure: `VALIDATION_ERROR`, `NOT_FOUND`, `STORAGE_ERROR`, `CONFIG_ERROR`, unexpected errors |
 
 Errors are printed to stderr as `<CODE>: <message>`. Notes are addressed by full id or by a unique id prefix; ambiguous prefixes fail with `VALIDATION_ERROR` listing the matching ids.
